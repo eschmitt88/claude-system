@@ -43,10 +43,10 @@ total surface area.
   a smaller form will not do, and why the benefit is worth maintaining
   forever. Default to rejecting net-new complexity.
 - **Text has a budget too.** A proposal that changes a skill, a rule or
-  `CLAUDE.md` states its net word change. If the change is positive, name
-  what could be cut or shortened in the same file to offset it, or say why
-  nothing can. Paragraphs added one accepted proposal at a time are how the
-  instruction corpus grew back to its pre-ablation size.
+  `CLAUDE.md` states its net word change. If the change is positive, quote
+  what could be cut in the same file to offset it, or say why nothing can.
+  Paragraphs added one accepted proposal at a time are how the instruction
+  corpus grew back to its pre-ablation size.
 - Propose the simplest viable form. If the only viable form is complex,
   that is a reason to hold.
 

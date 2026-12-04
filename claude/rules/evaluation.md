@@ -7,8 +7,7 @@ scope: experiments
 # Evaluation discipline — Hidden Consistent Evaluation
 
 An autonomous research loop overfits to its own evaluation signal over
-many cycles (AIRA2, arXiv 2603.26499, names it one of three dominant
-bottlenecks). These four clauses are what prevents it.
+many cycles. These four clauses are what prevents it.
 
 ## When this rule applies
 
@@ -18,9 +17,8 @@ A project is in scope if any of these is true:
 - it has a `splits.yaml` at project or experiment root;
 - its `CLAUDE.md` declares `evaluation_mode: hce`.
 
-Projects with no holdout can ignore the rule, and `/lint` skips its checks
-there. Where it applies, every skill that touches experiment state obeys
-all four clauses.
+Where it applies, every skill that touches experiment state obeys all
+four clauses.
 
 ## 1. `test/` is off-limits during search
 
@@ -47,8 +45,7 @@ running the held-out evaluation and writing `final_metrics.json`. It runs
 double-check", and never because the first number disappointed: a repeated
 final pass is search-phase access.
 
-If you are about to touch `test/` during search, stop and flag it. `/lint`
-treats it as a hard failure.
+If you are about to touch `test/` during search, stop and flag it.
 
 ## 2. Two metric files per experiment
 
@@ -99,6 +96,12 @@ code computing the score can raise the number without touching `test/`.
   starts. A hash proves the evaluator is unchanged, not that it is right,
   and a passing check only rules out rewarding nothing. Where a task has
   no defined floor, skip with a logged reason.
+- Write `n_scored` of `n_attempted` beside every score, with the reason
+  for each unscored item. A bad submission scores as a failure; an item
+  the pipeline never graded (timeout, API error, an episode that never
+  reached the grader) is missing, not zero. It sits at the floor, where
+  the do-nothing check is blind. Don't rank arms with unequal coverage
+  until the gap is explained.
 - The final-scoring pass runs a **pristine copy** of the evaluator, from
   the chain-start commit (`git show <sha>:<path>`) or a read-only location
   outside the loop's writable tree, never the workspace copy, and writes
