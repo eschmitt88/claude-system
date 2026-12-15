@@ -17,7 +17,7 @@ os.environ["CLAUDE_STATE_DIR"] = _TMP.name
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "coordinator"))
 
-from coordinator import agency  # noqa: E402
+from coordinator import agency, ratelimits  # noqa: E402
 
 IDLE = {"cpu_percent": 1.0, "ram_percent": 1.0, "gpu_util_pct": 0.0, "disk_free_gb": 500.0}
 
@@ -61,16 +61,28 @@ def test_trigger_probability():
         agency.TRIGGER_P = 0.50
 
 
-def test_stale_fallback_is_off_until_its_constant_is_set():
-    assert agency.STALE_TRIGGER_P is None
-    case = dict(pct=72, day=0, observed=20.0)
-    assert _verdict(**case, age_min=600)["verdict"] == "slow"
-    agency.STALE_TRIGGER_P = 0.20
+def test_stale_reading_lowers_the_trigger_until_a_fresh_one():
+    assert (agency.TRIGGER_P, agency.STALE_TRIGGER_P, ratelimits.STALE_AFTER_H) == (0.50, 0.20, 6.0)
+    near_hold, near_slow = dict(pct=72, day=0, observed=20.0), dict(pct=55, day=0, observed=20.0)
+    for age_min, want in ((30, ["slow", "go"]), (360, ["slow", "go"]), (361, ["hold", "slow"]), (30, ["slow", "go"])):
+        got = [_verdict(**case, age_min=age_min) for case in (near_hold, near_slow)]
+        assert [v["verdict"] for v in got] == want, age_min
+        for v in got:
+            assert any("stale trigger applies" in r for r in v["reasons"]) == (age_min > 360)
+
+
+def test_stale_trigger_goes_by_the_newest_readings_age():
+    """With no reading in this window yet, the last one before the reset counts."""
+    start = datetime.now(timezone.utc) - timedelta(minutes=20)
+    weekly = {"tokens": 10, "max20x_limit_tokens": 1000, "pct_vs_max20x_limit": 1.0, "observed_pct": None,
+              "window_start": start.isoformat(), "window_end": (start + timedelta(days=7)).isoformat()}
+    real = ratelimits.age_hours
     try:
-        assert _verdict(**case, age_min=600)["verdict"] == "hold"
-        assert _verdict(**case, age_min=30)["verdict"] == "slow"   # fresh: unchanged
+        for age, trigger in ((0.5, 0.50), (7.0, 0.20), (None, 0.20)):
+            ratelimits.age_hours = lambda window, age=age: age
+            assert agency.verdict(weekly=weekly, hw=IDLE)["weekly"]["trigger_p"] == trigger
     finally:
-        agency.STALE_TRIGGER_P = None
+        ratelimits.age_hours = real
 
 
 def test_quota_lines_for_the_dashboard():

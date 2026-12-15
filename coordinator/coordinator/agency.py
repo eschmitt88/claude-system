@@ -46,10 +46,10 @@ LINES_TOP_DAY = 6.5
 # the median estimate against the line, with no safety margin; lower is
 # more cautious when the newest reading is old.
 TRIGGER_P = 0.50
-# The trigger while the newest reading is stale (ratelimits.STALE_AFTER_H) or
-# missing. None = off, TRIGGER_P always applies; 0.20 is the proposed value,
-# not decided yet (docs/proposals/2026-12-15-quota-lines.md).
-STALE_TRIGGER_P = None
+# The trigger for both lines while Anthropic's newest reading is older than
+# ratelimits.STALE_AFTER_H, or there is none. The next fresh reading brings
+# TRIGGER_P back.
+STALE_TRIGGER_P = 0.20
 # Spread (log scale) of the true weekly ceiling around our estimate of it:
 # RMS of four out-of-sample errors, so itself known only to about 0.21-1.0.
 CEILING_SIGMA = 0.35
@@ -60,7 +60,7 @@ def _pace(weekly: Optional[dict]) -> dict:
     out = {
         "pct": None, "used": None, "limit": None, "remaining": None,
         "hours_to_reset": None, "slack_frac": None,
-        "hold_line": None, "slow_line": None, "zone": None,
+        "hold_line": None, "slow_line": None, "trigger_p": None, "zone": None,
     }
     if not weekly or not weekly.get("max20x_limit_tokens"):
         return out
@@ -109,17 +109,15 @@ def _zone(pct: float, weekly: dict, elapsed: float) -> dict:
     hold, slow = (a + (100.0 - a) * rise for a in (HOLD_START, SLOW_START))
     observed = weekly.get("observed_pct") or 0.0
     p_hold, p_slow = (_p_over(x, observed, pct - observed) for x in (hold, slow))
-    stale = (weekly.get("observed_pct") is None
-             or (weekly.get("observation_age_min") or 0) / 60 > ratelimits.STALE_AFTER_H)
-    trigger = STALE_TRIGGER_P if stale and STALE_TRIGGER_P is not None else TRIGGER_P
+    trigger = STALE_TRIGGER_P if _reading(weekly)["reading_stale"] else TRIGGER_P
     zone = "hold" if p_hold >= trigger else "slow" if p_slow >= trigger else "go"
     return {"hold_line": hold, "slow_line": slow, "p_over_hold": round(p_hold, 3),
-            "p_over_slow": round(p_slow, 3), "zone": zone}
+            "p_over_slow": round(p_slow, 3), "trigger_p": trigger, "zone": zone}
 
 
 def _reading(weekly: Optional[dict]) -> dict:
     """How much of the weekly % is Anthropic's figure: its age, whether that
-    is stale, and a note to show when it is. Never changes the verdict."""
+    is stale, and a note to show when it is. Stale selects STALE_TRIGGER_P."""
     out = {"reading_age_h": None, "reading_stale": None, "note": None}
     if not weekly:
         return out
@@ -130,7 +128,9 @@ def _reading(weekly: Optional[dict]) -> dict:
             out["note"] = f"estimate is {age:.0f}h stale"
         return out
     age = ratelimits.age_hours("seven_day")
-    out.update(reading_age_h=age, reading_stale=True)
+    out.update(reading_age_h=age, reading_stale=age is None or age > ratelimits.STALE_AFTER_H)
+    if not out["reading_stale"]:    # just after the weekly reset: the next one is due
+        return out
     newest = "none on record" if age is None else f"newest is {age:.0f}h old"
     out["note"] = f"estimate has no Anthropic reading this week ({newest})"
     return out
@@ -173,6 +173,10 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
             "slow": f"{p['pct']:.0f}% of weekly budget spent, between today's lines ({lines})",
             "go": f"{p['pct']:.0f}% of weekly budget spent, under today's lines ({lines})",
         }[p["zone"]])
+        if p["reading_stale"]:
+            reasons.append(
+                f"stale trigger applies: a line counts as crossed at a {p['trigger_p']:.0%} chance of being over it, "
+                f"not {TRIGGER_P:.0%}, until a fresh reading arrives")
 
     # ---- hardware room ----
     cpu = hw.get("cpu_percent")

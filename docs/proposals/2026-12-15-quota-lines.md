@@ -12,8 +12,7 @@ revised: "2026-12-15"
 
 **Status: accepted by Eric and applied on 2026-12-15.** Where the text says
 "today's rule", it means the fixed 75/90 rule this replaced. The
-stale-reading fallback (`STALE_TRIGGER_P`) is accepted but **not switched on
-yet**. This version reaches 100% at day 6.5 and always holds at 100%. The first
+stale-reading fallback was accepted and switched on the same day. This version reaches 100% at day 6.5 and always holds at 100%. The first
 version lifted the quota entirely in the last 12 hours. The back-test
 uses corrected prices (see [the estimator
 evaluation](../evaluations/2026-12-15-quota-estimator.md)).
@@ -43,7 +42,8 @@ Let t be days since the weekly reset, and y the % of the weekly budget spent.
 - **In the last 12 hours there is no pacing, but 100% still holds**, so no new
   unattended job starts on paid usage credits.
 - A line counts as crossed when the probability that true spend is over it
-  reaches **50%** (`TRIGGER_P`, one number to tune).
+  reaches **50%** (`TRIGGER_P`, one number to tune), or **20%** while the
+  newest Anthropic reading is over 6 hours old (`STALE_TRIGGER_P`).
 - The low-disk hold and the busy-hardware slow are unchanged.
 - Spending most of the budget early in the week is fine by design.
 
@@ -128,14 +128,20 @@ The adaptive estimator does not make a fallback unnecessary. Its spread does
 widen by itself, but at a 50% trigger the spread has no effect: the rule
 compares the middle of the estimate with the line. Two ways to be more careful:
 
-- **Simple fallback (recommended):** trigger at 20% while the newest reading
+- **Simple fallback (switched on 2026-12-15):** trigger at 20% while the newest reading
   is over 6 hours old, 50% otherwise. It needs no trust in any model.
 - **Later, if the estimator earns it:** one trigger of 20% all the time. With
   fresh readings the spread is so small that this costs under a point; with
   stale ones it tightens gradually.
 
-Neither is in use. The first is built in as one constant, `STALE_TRIGGER_P`:
-`None` is off, `0.20` switches it on.
+The two numbers are `STALE_TRIGGER_P` in `coordinator/agency.py` and
+`STALE_AFTER_H` in `coordinator/ratelimits.py`. The second also sets when the
+estimate is marked stale and when the reading job starts failing. The verdict's
+reasons say when the stale trigger applies.
+
+**Limit of the fallback.** It adds caution only for this server's spend since
+the last reading. While readings are down it does not notice use elsewhere: with
+the server idle, an old reading is still taken at face value.
 
 ## If most of the budget goes early
 
@@ -207,6 +213,7 @@ shows its diffs. The lines, trigger and spread are constants at the top of
 
 1. The lines, the 50% trigger and the 100% stop: **accepted 2026-12-15.**
 2. The simple fallback, a 20% trigger when the newest reading is over 6 hours
-   old: accepted 2026-12-15, **not switched on yet**.
+   old: **accepted and switched on 2026-12-15**, to be changed if it causes
+   problems.
 3. Paid usage credits: **they stay on (2026-12-15).** Running jobs are not
    interrupted, and may carry past 100% onto credits.

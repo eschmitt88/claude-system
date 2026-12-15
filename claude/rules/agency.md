@@ -39,7 +39,8 @@ bash ~/claude-system/claude/lib/agency-verdict.sh --json
 
 It returns `verdict` (`go`, `slow`, `hold`) and `aggressiveness` (`high`,
 `normal`, `low`, `none`), from the weekly quota against a hold line and a
-slow line that rise to 100% twelve hours before the reset and
+slow line that rise to 100% twelve hours before the reset (judged more
+cautiously while the newest quota reading is over 6 h old) and
 live CPU/RAM/GPU and disk headroom. `suggested_session_tokens` is the
 advisory budget. `unknown` means the checker is broken: carry on as `go` at
 `normal`. The script has already alerted the owner, who chose this.

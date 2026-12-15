@@ -25,7 +25,9 @@ description: Sub-second, read-only snapshot of Claude quota (5h and weekly), har
 - **Agency verdict**: GO / SLOW / HOLD with reasons and a suggested session
   budget. The weekly % is held against a hold line (80% at the weekly reset)
   and a slow line (60%), both rising to 100% at day 6.5 and flat after; at
-  100% it always holds. Low disk also holds, and busy hardware slows. It drives `agency: max` repos
+  100% it always holds. A line counts as crossed at a 50% chance of being over
+  it, or 20% while the newest reading is over 6h old (the reasons say so).
+  Low disk also holds, and busy hardware slows. It drives `agency: max` repos
   (`~/claude-system/claude/rules/agency.md`).
 
 If something looks wrong: "no samples yet" means the poller timer is down

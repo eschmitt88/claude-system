@@ -48,7 +48,8 @@ credentials or an undocumented endpoint.
 - **Staleness is visible.** After 6 h without a reading the verdict
   headline says "estimate is N h stale", or that there is no reading this
   week. The unit starts failing at the same age, which the job ledger
-  reports. The verdict letter does not change.
+  reports. Since 2026-12-15 a stale reading also lowers the
+  verdict's trigger ([quota lines](../proposals/2026-12-15-quota-lines.md)).
 
 ## Not chosen
 

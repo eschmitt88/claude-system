@@ -34,7 +34,8 @@ LOG_FILE = STATE_DIR / "rate-limits.ndjson"
 LOCK_FILE = STATE_DIR / "rate-limits.lock"  # shared with statusline.sh (flock)
 
 # Readings arrive hourly; past this many hours several in a row are missing
-# and the % is mostly our own estimate. Display only: no verdict threshold.
+# and the % is mostly our own estimate. Past it the estimate is marked stale,
+# the reading job starts failing, and agency.py uses STALE_TRIGGER_P.
 STALE_AFTER_H = 6.0
 
 WINDOWS = {"five_hour": timedelta(hours=5), "seven_day": timedelta(days=7)}
