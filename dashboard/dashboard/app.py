@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sse_starlette.sse import EventSourceResponse
 
-from coordinator import ccusage, config
+from coordinator import agency, ccusage, config
 from coordinator.readers import latest_hardware_sample, tokens_in_last
 
 from .projects import (
@@ -131,6 +131,7 @@ async def _refresh_snapshot() -> None:
         "loops": loops,
         "ccusage_block": cc_block,
         "ccusage_7d": cc_7d,
+        "quota_lines": agency.quota_lines(cc_7d),
     }
     _snapshot_seq += 1
 
@@ -187,6 +188,7 @@ def home(request: Request):
                 "tokens_7d": tokens_7d,
                 "cc_block": _snapshot.get("ccusage_block"),
                 "cc_7d": _snapshot.get("ccusage_7d"),
+                "quota_lines": _snapshot.get("quota_lines") or {},
                 "loops": _snapshot.get("loops") or [],
                 "project_rollup": project_rollup,
                 "attention": build_attention_feed(project_rollup),

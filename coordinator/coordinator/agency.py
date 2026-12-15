@@ -136,6 +136,13 @@ def _reading(weekly: Optional[dict]) -> dict:
     return out
 
 
+def quota_lines(weekly: Optional[dict]) -> dict:
+    """Today's lines and the staleness note, for the dashboard's quota card."""
+    p = _pace(weekly)
+    return {"hold_line": p["hold_line"], "slow_line": p["slow_line"],
+            "zone": p["zone"], "note": _reading(weekly)["note"]}
+
+
 def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
             hw: Optional[dict] = None) -> dict:
     """Compute the agency verdict. Args can be injected to avoid re-running

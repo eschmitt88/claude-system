@@ -73,6 +73,16 @@ def test_stale_fallback_is_off_until_its_constant_is_set():
         agency.STALE_TRIGGER_P = None
 
 
+def test_quota_lines_for_the_dashboard():
+    none = agency.quota_lines(None)
+    assert none["hold_line"] is None and none["note"] is None
+    weekly = {"tokens": 10, "max20x_limit_tokens": 100, "pct_vs_max20x_limit": 10.0, "observed_pct": 10.0,
+              "observation_age_min": 600, "window_start": "2026-12-14T21:00:00+00:00",
+              "window_end": "2026-12-21T21:00:00+00:00"}
+    got = agency.quota_lines(weekly)
+    assert got["hold_line"] >= 80 and got["slow_line"] >= 60 and "10h stale" in got["note"]
+
+
 def test_checker_failure_is_go_and_alerts_once_per_streak():
     tmp = Path(tempfile.mkdtemp(dir=_TMP.name))
     (tmp / "curl").write_text(f"#!/bin/sh\necho x >> {tmp}/pushes\n")

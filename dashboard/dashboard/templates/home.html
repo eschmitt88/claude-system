@@ -61,6 +61,9 @@
         ('reported %.0f%% %dm ago + %.1f%% since · '|format(cc_7d.observed_pct, cc_7d.observation_age_min or 0, cc_7d.delta_pct or 0)
           if cc_7d.get('observed_pct') is not none else ('calibrated est. · ' if cc_7d.get('limit_basis') == 'calibrated' else 'static-ceiling est. · '))
         ~ 'resets in %dh'|format(cc_7d.remaining_hours or 0)
+        ~ (' · slow from %.0f%%, hold from %.0f%%'|format(quota_lines.slow_line, quota_lines.hold_line)
+          if quota_lines.get('hold_line') is not none else '')
+        ~ (' · STALE: %s'|format(quota_lines.note) if quota_lines.get('note') else '')
       )
     ) }}
   {% else %}
