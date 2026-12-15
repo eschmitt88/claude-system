@@ -1,0 +1,354 @@
+diff --git a/README.md b/README.md
+index 226c094..037f449 100644
+--- a/README.md
++++ b/README.md
+@@ -215,8 +215,9 @@ needs arbitration.)
+ 
+ **Agency verdict.** `claude-coordinator-agency` (shown in `/headroom`)
+ turns the quota + hardware state into a `GO / SLOW / HOLD` recommendation,
+-using reset-anchored token pacing (unused weekly quota is wasted, so being
+-behind pace near the reset means spend now) plus live CPU/RAM/GPU headroom.
++comparing weekly spend with a hold line and a slow line that both rise to
++100% at the reset (unused weekly quota is wasted, so both are lifted in the
++last 12 hours) plus live CPU/RAM/GPU headroom.
+ A project opts into autonomy with `agency: max` in its `budget.yaml`: in
+ those repos `/digest` auto-fetches and ingests the top candidates, and
+ `/iterate` chains cycles, while the verdict permits and the `budget.yaml`
+diff --git a/claude/lib/agency-verdict.sh b/claude/lib/agency-verdict.sh
+new file mode 100755
+index 0000000..61c338f
+--- /dev/null
++++ b/claude/lib/agency-verdict.sh
+@@ -0,0 +1,31 @@
++#!/usr/bin/env bash
++# agency-verdict.sh [--json] — the agency verdict for unattended callers.
++#
++# Prints go | slow | hold, or `unknown` when the checker crashed, hung or
++# answered nonsense (with --json: the checker's JSON, or a stub with
++# "verdict": "unknown"). Always exits 0. Callers stop only on `hold`:
++# carrying on when the checker is broken is the owner's deliberate choice
++# (2026-12-15), so a faulty checker never blocks work. It must not go
++# unnoticed either, so the first failure of a streak sends one claude_alert;
++# the marker file clears at the next good answer.
++set -u
++. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/claude-chain.sh"
++checker="${AGENCY_CHECKER:-$HOME/claude-system/coordinator/.venv/bin/claude-coordinator-agency}"
++state="${CLAUDE_STATE_DIR:-$HOME/.claude/state}"
++marker="$state/agency-checker-failing"
++
++out="$(timeout "${AGENCY_TIMEOUT_S:-120}" "$checker" --json 2>/dev/null)" || out=""
++verdict="$(printf '%s' "$out" | jq -r '.verdict // empty' 2>/dev/null)" || verdict=""
++case "$verdict" in
++  go|slow|hold) rm -f "$marker" ;;
++  *)
++    verdict=unknown
++    out='{"verdict": "unknown", "aggressiveness": "normal", "reasons": ["the agency checker failed; carrying on as go"]}'
++    if [ ! -e "$marker" ]; then
++      mkdir -p "$state" && date -Is > "$marker"
++      claude_alert agency-checker "Agency checker is broken" \
++        "The quota and hardware check returned no verdict. Scheduled Claude runs carry on without it. Run claude-coordinator-agency on the box to see the error. No further alert until it has recovered."
++    fi ;;
++esac
++if [ "${1:-}" = --json ]; then printf '%s\n' "$out"; else printf '%s\n' "$verdict"; fi
++exit 0
+diff --git a/claude/rules/agency.md b/claude/rules/agency.md
+index c825325..70a2f90 100644
+--- a/claude/rules/agency.md
++++ b/claude/rules/agency.md
+@@ -34,14 +34,15 @@ In a `max` repo, ask before a burst of autonomous work, and again every
+ few units inside one, because quota and GPU state move:
+ 
+ ```sh
+-~/claude-system/coordinator/.venv/bin/claude-coordinator-agency --json
++bash ~/claude-system/claude/lib/agency-verdict.sh --json
+ ```
+ 
+ It returns `verdict` (`go`, `slow`, `hold`) and `aggressiveness` (`high`,
+-`normal`, `low`, `none`), from reset-anchored token pacing (how far the
+-weekly quota is spent against a pace that would use it exactly at reset)
+-and live CPU/RAM/GPU and disk headroom. `suggested_session_tokens` is the
+-advisory budget.
++`normal`, `low`, `none`), from the weekly quota against a hold line and a
++slow line that rise to 100% at the reset (both lifted in the last 12 h) and
++live CPU/RAM/GPU and disk headroom. `suggested_session_tokens` is the
++advisory budget. `unknown` means the checker is broken: carry on as `go` at
++`normal`. The script has already alerted the owner, who chose this.
+ 
+ | aggressiveness | batch |
+ |---|---|
+diff --git a/claude/skills/digest/SKILL.md b/claude/skills/digest/SKILL.md
+index 9d537bb..5db5b5e 100644
+--- a/claude/skills/digest/SKILL.md
++++ b/claude/skills/digest/SKILL.md
+@@ -46,8 +46,8 @@ without writing.
+ 6. **`agency: max` only: advance the backlog.** Under `standard` (or no
+    `agency:` field) stop at step 5; curation is the user's.
+    - Get the verdict:
+-     `~/claude-system/coordinator/.venv/bin/claude-coordinator-agency --json`.
+-     On `hold`, stop.
++     `bash ~/claude-system/claude/lib/agency-verdict.sh --json`.
++     On `hold`, stop; `unknown` (checker broken) carries on.
+    - Otherwise `/fetch-paper` then `/ingest` the highest-ranked candidates,
+      these plus any older uncurated ones, as many as `agency.md`'s batch
+      scale allows for the current `aggressiveness`. Skip what is already in
+diff --git a/coordinator/coordinator/agency.py b/coordinator/coordinator/agency.py
+index 9117eb8..d52583a 100644
+--- a/coordinator/coordinator/agency.py
++++ b/coordinator/coordinator/agency.py
+@@ -3,11 +3,10 @@ should spend *right now*.
+ 
+ Combines two signals:
+ 
+-1. **Reset-anchored token pacing.** The weekly quota resets, so unused
+-   tokens are wasted ("use it or lose it"). We compare tokens used so far
+-   against a steady spend that would consume the weekly limit exactly at
+-   reset. Being *behind* that pace (especially as the reset nears) means
+-   there is slack to spend more aggressively.
++1. **Weekly quota against two rising lines.** The quota resets, so unused
++   tokens are wasted ("use it or lose it"). The % spent is compared with a
++   hold line and a slow line that both rise to 100% at the reset, and in
++   the last hours before it the weekly quota restricts nothing.
+ 2. **Live hardware headroom.** CPU / RAM / GPU utilization and free disk
+    from the latest poller sample. Below ~50% utilization there is room to
+    run more work concurrently.
+@@ -18,6 +17,7 @@ without a human gate. Pure read path — no writes.
+ """
+ from __future__ import annotations
+ 
++import math
+ from datetime import datetime
+ from typing import Optional
+ 
+@@ -34,10 +34,21 @@ BUSY_PCT = 50.0
+ GPU_BUSY_PCT = 50.0
+ # Never run the tree dry — hold autonomous work if free disk drops below this.
+ MIN_DISK_FREE_GB = 25.0
+-# Weekly quota guardrail — hold once this fraction of the weekly budget is spent.
+-WEEKLY_HOLD_PCT = 90.0
+-# How far behind steady pace counts as "ample" room to spend.
+-AMPLE_SLACK_FRAC = 0.15
++# Weekly-quota lines: % of the weekly budget at the start of the window and
++# at the reset, linear in between. Over HOLD_LINE = hold, between = slow,
++# under SLOW_LINE = go. Front-loading the week is fine by design.
++HOLD_LINE = (80.0, 100.0)
++SLOW_LINE = (60.0, 100.0)
++# A line counts as crossed when P(true % is over it) reaches this. 0.5 is
++# the median estimate against the line, with no safety margin; lower is
++# more cautious when the newest reading is old.
++TRIGGER_P = 0.50
++# Spread (log scale) of the true weekly ceiling around our estimate of it:
++# RMS of four out-of-sample errors, so itself known only to about 0.19-0.89.
++CEILING_SIGMA = 0.31
++# In the last hours before the reset the weekly quota restricts nothing.
++# The disk hold and the busy-hardware slow still apply.
++FREE_RUN_H = 12.0
+ 
+ 
+ def _pace(weekly: Optional[dict]) -> dict:
+@@ -45,6 +56,7 @@ def _pace(weekly: Optional[dict]) -> dict:
+     out = {
+         "pct": None, "used": None, "limit": None, "remaining": None,
+         "hours_to_reset": None, "slack_frac": None,
++        "hold_line": None, "slow_line": None, "zone": None,
+     }
+     if not weekly or not weekly.get("max20x_limit_tokens"):
+         return out
+@@ -57,6 +69,7 @@ def _pace(weekly: Optional[dict]) -> dict:
+     pct = weekly.get("pct_vs_max20x_limit")
+     out["pct"] = pct if pct is not None else 100.0 * used / limit
+     out["remaining"] = max(0, int(limit * (1 - out["pct"] / 100)))
++    elapsed = 0.0  # window bounds unreadable: the week's strictest lines
+     try:
+         start = datetime.fromisoformat(weekly["window_start"])
+         end = datetime.fromisoformat(weekly["window_end"])
+@@ -69,9 +82,33 @@ def _pace(weekly: Optional[dict]) -> dict:
+             out["slack_frac"] = elapsed - out["pct"] / 100
+     except (ValueError, KeyError, TypeError):
+         pass
++    out.update(_zone(out["pct"], weekly, elapsed))
+     return out
+ 
+ 
++def _p_over(line: float, observed: float, since: float) -> float:
++    """P(true % > line), given Anthropic's last reading and our estimate of
++    the % spent since it. Only `since` is uncertain: it was divided by an
++    estimated ceiling, off by a lognormal factor. No reading this week:
++    observed = 0 and everything is `since`."""
++    if observed >= line:
++        return 1.0
++    if since <= 0:
++        return 0.0
++    z = math.log(since / (line - observed)) / CEILING_SIGMA
++    return 0.5 * (1 + math.erf(z / math.sqrt(2)))
++
++
++def _zone(pct: float, weekly: dict, elapsed: float) -> dict:
++    """Which side of the two lines the week is on, `elapsed` (0..1) into it."""
++    hold, slow = (a + (b - a) * elapsed for a, b in (HOLD_LINE, SLOW_LINE))
++    observed = weekly.get("observed_pct") or 0.0
++    p_hold, p_slow = (_p_over(x, observed, pct - observed) for x in (hold, slow))
++    zone = "hold" if p_hold >= TRIGGER_P else "slow" if p_slow >= TRIGGER_P else "go"
++    return {"hold_line": hold, "slow_line": slow, "p_over_hold": round(p_hold, 3),
++            "p_over_slow": round(p_slow, 3), "zone": zone}
++
++
+ def _reading(weekly: Optional[dict]) -> dict:
+     """How much of the weekly % is Anthropic's figure: its age, whether that
+     is stale, and a note to show when it is. Never changes the verdict."""
+@@ -113,24 +150,17 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
+     if p["pct"] is None:
+         token_room = "unknown"
+         reasons.append("token usage unknown (ccusage unavailable) — pacing conservatively")
+-    elif p["pct"] >= WEEKLY_HOLD_PCT:
+-        token_room = "blocked"
+-        reasons.append(f"weekly budget {p['pct']:.0f}% spent — hold to avoid exhausting quota")
+-    elif (p["slack_frac"] or 0) > AMPLE_SLACK_FRAC or p["pct"] < 50:
++    elif p["hours_to_reset"] is not None and p["hours_to_reset"] <= FREE_RUN_H:
+         token_room = "ample"
+-        if (p["slack_frac"] or 0) > AMPLE_SLACK_FRAC and p["hours_to_reset"] is not None:
+-            reasons.append(
+-                f"behind pace by {p['slack_frac']*100:.0f}% of weekly budget with "
+-                f"{p['hours_to_reset']:.0f}h to reset — spend it before it resets"
+-            )
+-        else:
+-            reasons.append(f"only {p['pct']:.0f}% of weekly budget spent — room to spend")
+-    elif p["pct"] < 75:
+-        token_room = "moderate"
+-        reasons.append(f"weekly budget {p['pct']:.0f}% spent — moderate room")
++        reasons.append(f"{p['hours_to_reset']:.0f}h to the weekly reset — quota lines lifted, use what is left")
+     else:
+-        token_room = "tight"
+-        reasons.append(f"weekly budget {p['pct']:.0f}% spent — getting tight")
++        token_room = {"hold": "blocked", "slow": "tight", "go": "ample"}[p["zone"]]
++        lines = f"hold line {p['hold_line']:.0f}%, slow line {p['slow_line']:.0f}%"
++        reasons.append({
++            "hold": f"{p['pct']:.0f}% of weekly budget spent, over today's hold line ({lines})",
++            "slow": f"{p['pct']:.0f}% of weekly budget spent, between today's lines ({lines})",
++            "go": f"{p['pct']:.0f}% of weekly budget spent, under today's lines ({lines})",
++        }[p["zone"]])
+ 
+     # ---- hardware room ----
+     cpu = hw.get("cpu_percent")
+@@ -169,19 +199,18 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
+         v, agg = "hold", "none"
+     elif token_room == "ample" and hw_room == "free":
+         v, agg = "go", "high"
+-    elif token_room in ("ample", "moderate") and hw_room in ("free", "busy"):
+-        v, agg = ("go", "normal") if hw_room == "free" else ("slow", "low")
+     elif token_room == "tight" or hw_room == "busy":
+         v, agg = "slow", "low"
+     else:
+         v, agg = "slow", "normal"
+ 
+-    # Advisory soft budget for this session: the slack (tokens you're behind
+-    # pace), capped at what remains. None when unknown.
++    # Advisory soft budget for this session: the room under the slow line,
++    # or everything left once the lines are lifted. None when unknown.
+     suggested = None
+     if p["remaining"] is not None:
+-        slack_tokens = int((p["slack_frac"] or 0) * (p["limit"] or 0))
+-        suggested = max(0, min(p["remaining"], slack_tokens)) if slack_tokens > 0 else 0
++        free = p["hours_to_reset"] is not None and p["hours_to_reset"] <= FREE_RUN_H
++        top = 100.0 if free else p["slow_line"]
++        suggested = max(0, int((top - p["pct"]) / 100 * p["limit"]))
+ 
+     pieces = []
+     if p["pct"] is not None:
+diff --git a/scripts/tests/test_agency_policy.py b/scripts/tests/test_agency_policy.py
+new file mode 100644
+index 0000000..96245c8
+--- /dev/null
++++ b/scripts/tests/test_agency_policy.py
+@@ -0,0 +1,92 @@
++"""Tests for the weekly-quota lines and the checker-failure alert.
++
++Run:  ~/claude-system/coordinator/.venv/bin/python scripts/tests/test_agency_policy.py
++Uses a temporary state directory and a fake `curl`; sends nothing.
++"""
++from __future__ import annotations
++
++import os
++import subprocess
++import sys
++import tempfile
++from datetime import datetime, timedelta, timezone
++from pathlib import Path
++
++_TMP = tempfile.TemporaryDirectory()
++os.environ["CLAUDE_STATE_DIR"] = _TMP.name
++ROOT = Path(__file__).resolve().parents[2]
++sys.path.insert(0, str(ROOT / "coordinator"))
++
++from coordinator import agency  # noqa: E402
++
++IDLE = {"cpu_percent": 1.0, "ram_percent": 1.0, "gpu_util_pct": 0.0, "disk_free_gb": 500.0}
++
++
++def _verdict(pct, day, observed=None, **hw):
++    """Verdict `day` days into the week at an estimated `pct`."""
++    start = datetime.now(timezone.utc) - timedelta(days=day)
++    weekly = {"tokens": int(pct * 10), "max20x_limit_tokens": 1000, "pct_vs_max20x_limit": pct,
++              "observed_pct": pct if observed is None else observed, "observation_age_min": 5,
++              "window_start": start.isoformat(), "window_end": (start + timedelta(days=7)).isoformat()}
++    return agency.verdict(weekly=weekly, hw={**IDLE, **hw})
++
++
++def test_lines():
++    # day 0: slow 60, hold 80; day 3.5: 80 and 90.
++    assert [_verdict(p, 0)["verdict"] for p in (59, 61, 79, 81)] == ["go", "slow", "slow", "hold"]
++    assert [_verdict(p, 3.5)["verdict"] for p in (79, 81, 89, 91)] == ["go", "slow", "slow", "hold"]
++
++
++def test_final_hours_lift_quota_only():
++    assert _verdict(99, 6.4)["verdict"] == "hold"      # 14 h left
++    last = _verdict(99, 6.6)                           # 10 h left
++    assert last["verdict"] == "go" and last["suggested_session_tokens"] > 0
++    assert _verdict(99, 6.6, disk_free_gb=5.0)["verdict"] == "hold"
++    assert _verdict(99, 6.6, cpu_percent=90.0)["verdict"] == "slow"
++
++
++def test_trigger_probability():
++    # At 0.5 the rule is the median estimate, however old the reading.
++    for observed in (None, 50.0):
++        assert _verdict(79, 0, observed)["verdict"] == "slow"
++        assert _verdict(81, 0, observed)["verdict"] == "hold"
++    agency.TRIGGER_P = 0.10
++    try:
++        assert _verdict(75, 0)["verdict"] == "slow"                # just read: certain
++        assert _verdict(75, 0, observed=20.0)["verdict"] == "hold" # mostly guessed
++    finally:
++        agency.TRIGGER_P = 0.50
++
++
++def test_checker_failure_is_go_and_alerts_once_per_streak():
++    tmp = Path(tempfile.mkdtemp(dir=_TMP.name))
++    (tmp / "curl").write_text(f"#!/bin/sh\necho x >> {tmp}/pushes\n")
++    checker = tmp / "checker"
++    for f in (tmp / "curl", checker):
++        f.touch(); f.chmod(0o755)
++    env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "NTFY_TOPIC": "test",
++           "CLAUDE_STATE_DIR": str(tmp / "state"), "AGENCY_CHECKER": str(checker), "AGENCY_TIMEOUT_S": "1"}
++
++    def run(body):
++        checker.write_text("#!/bin/sh\n" + body)
++        return subprocess.run(["bash", str(ROOT / "claude/lib/agency-verdict.sh")], env=env,
++                              capture_output=True, text=True, check=True).stdout.strip()
++
++    pushes = lambda: (tmp / "pushes").read_text().count("x") if (tmp / "pushes").exists() else 0
++    good = """echo '{"verdict": "hold", "weekly": {}}'"""
++    assert run(good) == "hold" and pushes() == 0
++    for bad in ("exit 1", "echo Traceback", "sleep 5", "echo '{}'"):
++        assert run(bad) == "unknown" and pushes() == 1
++    # A streak that outlives the day still sends nothing more.
++    (tmp / "state/alert-agency-checker").write_text("2000-01-01")
++    assert run("exit 1") == "unknown" and pushes() == 1
++    assert run(good) == "hold"
++    assert run("exit 1") == "unknown" and pushes() == 2   # a new streak
++
++
++if __name__ == "__main__":
++    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
++    for fn in fns:
++        fn()
++        print(f"ok   {fn.__name__}")
++    print(f"{len(fns)} passed")
