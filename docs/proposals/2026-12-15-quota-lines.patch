@@ -1,5 +1,5 @@
 diff --git a/README.md b/README.md
-index 226c094..037f449 100644
+index 226c094..d39963a 100644
 --- a/README.md
 +++ b/README.md
 @@ -215,8 +215,9 @@ needs arbitration.)
@@ -9,8 +9,8 @@ index 226c094..037f449 100644
 -using reset-anchored token pacing (unused weekly quota is wasted, so being
 -behind pace near the reset means spend now) plus live CPU/RAM/GPU headroom.
 +comparing weekly spend with a hold line and a slow line that both rise to
-+100% at the reset (unused weekly quota is wasted, so both are lifted in the
-+last 12 hours) plus live CPU/RAM/GPU headroom.
++100% twelve hours before the reset (unused weekly quota is wasted, but 100%
++always holds) plus live CPU/RAM/GPU headroom.
  A project opts into autonomy with `agency: max` in its `budget.yaml`: in
  those repos `/digest` auto-fetches and ingests the top candidates, and
  `/iterate` chains cycles, while the verdict permits and the `budget.yaml`
@@ -52,7 +52,7 @@ index 0000000..61c338f
 +if [ "${1:-}" = --json ]; then printf '%s\n' "$out"; else printf '%s\n' "$verdict"; fi
 +exit 0
 diff --git a/claude/rules/agency.md b/claude/rules/agency.md
-index c825325..70a2f90 100644
+index c825325..fe267ae 100644
 --- a/claude/rules/agency.md
 +++ b/claude/rules/agency.md
 @@ -34,14 +34,15 @@ In a `max` repo, ask before a burst of autonomous work, and again every
@@ -69,7 +69,7 @@ index c825325..70a2f90 100644
 -and live CPU/RAM/GPU and disk headroom. `suggested_session_tokens` is the
 -advisory budget.
 +`normal`, `low`, `none`), from the weekly quota against a hold line and a
-+slow line that rise to 100% at the reset (both lifted in the last 12 h) and
++slow line that rise to 100% twelve hours before the reset and
 +live CPU/RAM/GPU and disk headroom. `suggested_session_tokens` is the
 +advisory budget. `unknown` means the checker is broken: carry on as `go` at
 +`normal`. The script has already alerted the owner, who chose this.
@@ -92,7 +92,7 @@ index 9d537bb..5db5b5e 100644
       these plus any older uncurated ones, as many as `agency.md`'s batch
       scale allows for the current `aggressiveness`. Skip what is already in
 diff --git a/coordinator/coordinator/agency.py b/coordinator/coordinator/agency.py
-index 9117eb8..d52583a 100644
+index 9117eb8..ea01473 100644
 --- a/coordinator/coordinator/agency.py
 +++ b/coordinator/coordinator/agency.py
 @@ -3,11 +3,10 @@ should spend *right now*.
@@ -106,8 +106,8 @@ index 9117eb8..d52583a 100644
 -   there is slack to spend more aggressively.
 +1. **Weekly quota against two rising lines.** The quota resets, so unused
 +   tokens are wasted ("use it or lose it"). The % spent is compared with a
-+   hold line and a slow line that both rise to 100% at the reset, and in
-+   the last hours before it the weekly quota restricts nothing.
++   hold line and a slow line that both rise to 100% twelve hours before
++   the reset; from there only 100% itself holds.
  2. **Live hardware headroom.** CPU / RAM / GPU utilization and free disk
     from the latest poller sample. Below ~50% utilization there is room to
     run more work concurrently.
@@ -127,21 +127,21 @@ index 9117eb8..d52583a 100644
 -WEEKLY_HOLD_PCT = 90.0
 -# How far behind steady pace counts as "ample" room to spend.
 -AMPLE_SLACK_FRAC = 0.15
-+# Weekly-quota lines: % of the weekly budget at the start of the window and
-+# at the reset, linear in between. Over HOLD_LINE = hold, between = slow,
-+# under SLOW_LINE = go. Front-loading the week is fine by design.
-+HOLD_LINE = (80.0, 100.0)
-+SLOW_LINE = (60.0, 100.0)
++# Weekly-quota lines: % of the weekly budget at the start of the window,
++# rising linearly to 100% at LINES_TOP_DAY and flat from there to the reset
++# on day 7. Over the hold line = hold, between = slow, under the slow line =
++# go. So the last 12 hours have no pacing, but 100% still holds: unattended
++# work must stop at the cap, not run on to paid usage credits.
++HOLD_START = 80.0
++SLOW_START = 60.0
++LINES_TOP_DAY = 6.5
 +# A line counts as crossed when P(true % is over it) reaches this. 0.5 is
 +# the median estimate against the line, with no safety margin; lower is
 +# more cautious when the newest reading is old.
 +TRIGGER_P = 0.50
 +# Spread (log scale) of the true weekly ceiling around our estimate of it:
-+# RMS of four out-of-sample errors, so itself known only to about 0.19-0.89.
-+CEILING_SIGMA = 0.31
-+# In the last hours before the reset the weekly quota restricts nothing.
-+# The disk hold and the busy-hardware slow still apply.
-+FREE_RUN_H = 12.0
++# RMS of four out-of-sample errors, so itself known only to about 0.21-1.0.
++CEILING_SIGMA = 0.35
  
  
  def _pace(weekly: Optional[dict]) -> dict:
@@ -161,7 +161,7 @@ index 9117eb8..d52583a 100644
      try:
          start = datetime.fromisoformat(weekly["window_start"])
          end = datetime.fromisoformat(weekly["window_end"])
-@@ -69,9 +82,33 @@ def _pace(weekly: Optional[dict]) -> dict:
+@@ -69,9 +82,34 @@ def _pace(weekly: Optional[dict]) -> dict:
              out["slack_frac"] = elapsed - out["pct"] / 100
      except (ValueError, KeyError, TypeError):
          pass
@@ -184,7 +184,8 @@ index 9117eb8..d52583a 100644
 +
 +def _zone(pct: float, weekly: dict, elapsed: float) -> dict:
 +    """Which side of the two lines the week is on, `elapsed` (0..1) into it."""
-+    hold, slow = (a + (b - a) * elapsed for a, b in (HOLD_LINE, SLOW_LINE))
++    rise = min(1.0, elapsed * 7 / LINES_TOP_DAY)
++    hold, slow = (a + (100.0 - a) * rise for a in (HOLD_START, SLOW_START))
 +    observed = weekly.get("observed_pct") or 0.0
 +    p_hold, p_slow = (_p_over(x, observed, pct - observed) for x in (hold, slow))
 +    zone = "hold" if p_hold >= TRIGGER_P else "slow" if p_slow >= TRIGGER_P else "go"
@@ -195,7 +196,7 @@ index 9117eb8..d52583a 100644
  def _reading(weekly: Optional[dict]) -> dict:
      """How much of the weekly % is Anthropic's figure: its age, whether that
      is stale, and a note to show when it is. Never changes the verdict."""
-@@ -113,24 +150,17 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
+@@ -113,24 +151,14 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
      if p["pct"] is None:
          token_room = "unknown"
          reasons.append("token usage unknown (ccusage unavailable) — pacing conservatively")
@@ -203,8 +204,7 @@ index 9117eb8..d52583a 100644
 -        token_room = "blocked"
 -        reasons.append(f"weekly budget {p['pct']:.0f}% spent — hold to avoid exhausting quota")
 -    elif (p["slack_frac"] or 0) > AMPLE_SLACK_FRAC or p["pct"] < 50:
-+    elif p["hours_to_reset"] is not None and p["hours_to_reset"] <= FREE_RUN_H:
-         token_room = "ample"
+-        token_room = "ample"
 -        if (p["slack_frac"] or 0) > AMPLE_SLACK_FRAC and p["hours_to_reset"] is not None:
 -            reasons.append(
 -                f"behind pace by {p['slack_frac']*100:.0f}% of weekly budget with "
@@ -215,7 +215,6 @@ index 9117eb8..d52583a 100644
 -    elif p["pct"] < 75:
 -        token_room = "moderate"
 -        reasons.append(f"weekly budget {p['pct']:.0f}% spent — moderate room")
-+        reasons.append(f"{p['hours_to_reset']:.0f}h to the weekly reset — quota lines lifted, use what is left")
      else:
 -        token_room = "tight"
 -        reasons.append(f"weekly budget {p['pct']:.0f}% spent — getting tight")
@@ -229,7 +228,7 @@ index 9117eb8..d52583a 100644
  
      # ---- hardware room ----
      cpu = hw.get("cpu_percent")
-@@ -169,19 +199,18 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
+@@ -169,19 +197,16 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
          v, agg = "hold", "none"
      elif token_room == "ample" and hw_room == "free":
          v, agg = "go", "high"
@@ -242,24 +241,22 @@ index 9117eb8..d52583a 100644
  
 -    # Advisory soft budget for this session: the slack (tokens you're behind
 -    # pace), capped at what remains. None when unknown.
-+    # Advisory soft budget for this session: the room under the slow line,
-+    # or everything left once the lines are lifted. None when unknown.
++    # Advisory soft budget for this session: the room under the slow line.
++    # None when unknown.
      suggested = None
      if p["remaining"] is not None:
 -        slack_tokens = int((p["slack_frac"] or 0) * (p["limit"] or 0))
 -        suggested = max(0, min(p["remaining"], slack_tokens)) if slack_tokens > 0 else 0
-+        free = p["hours_to_reset"] is not None and p["hours_to_reset"] <= FREE_RUN_H
-+        top = 100.0 if free else p["slow_line"]
-+        suggested = max(0, int((top - p["pct"]) / 100 * p["limit"]))
++        suggested = max(0, int((p["slow_line"] - p["pct"]) / 100 * p["limit"]))
  
      pieces = []
      if p["pct"] is not None:
 diff --git a/scripts/tests/test_agency_policy.py b/scripts/tests/test_agency_policy.py
 new file mode 100644
-index 0000000..96245c8
+index 0000000..3ebba89
 --- /dev/null
 +++ b/scripts/tests/test_agency_policy.py
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,95 @@
 +"""Tests for the weekly-quota lines and the checker-failure alert.
 +
 +Run:  ~/claude-system/coordinator/.venv/bin/python scripts/tests/test_agency_policy.py
@@ -294,17 +291,20 @@ index 0000000..96245c8
 +
 +
 +def test_lines():
-+    # day 0: slow 60, hold 80; day 3.5: 80 and 90.
++    # day 0: slow 60, hold 80; day 3.25 (half way up): 80 and 90.
 +    assert [_verdict(p, 0)["verdict"] for p in (59, 61, 79, 81)] == ["go", "slow", "slow", "hold"]
-+    assert [_verdict(p, 3.5)["verdict"] for p in (79, 81, 89, 91)] == ["go", "slow", "slow", "hold"]
++    assert [_verdict(p, 3.25)["verdict"] for p in (79, 81, 89, 91)] == ["go", "slow", "slow", "hold"]
 +
 +
-+def test_final_hours_lift_quota_only():
-+    assert _verdict(99, 6.4)["verdict"] == "hold"      # 14 h left
-+    last = _verdict(99, 6.6)                           # 10 h left
-+    assert last["verdict"] == "go" and last["suggested_session_tokens"] > 0
-+    assert _verdict(99, 6.6, disk_free_gb=5.0)["verdict"] == "hold"
-+    assert _verdict(99, 6.6, cpu_percent=90.0)["verdict"] == "slow"
++def test_last_12_hours_have_no_pacing_but_stop_at_100():
++    assert _verdict(99, 6.3)["verdict"] == "slow"      # 17 h left: lines at 98.8 and 99.4
++    for day in (6.5, 6.75, 6.99):
++        last = _verdict(99, day)
++        assert last["verdict"] == "go" and last["suggested_session_tokens"] > 0
++        assert _verdict(100, day)["verdict"] == "hold"
++        assert _verdict(104, day, observed=98)["verdict"] == "hold"   # our own estimate counts too
++    assert _verdict(99, 6.75, disk_free_gb=5.0)["verdict"] == "hold"
++    assert _verdict(99, 6.75, cpu_percent=90.0)["verdict"] == "slow"
 +
 +
 +def test_trigger_probability():

@@ -4,63 +4,70 @@ slug: quota-lines
 date: "2026-12-15"
 status: proposed
 builds_on: 0003-scheduled-quota-readings
+revised: "2026-12-15"
 ---
 
-# Weekly-quota lines that rise to the reset
+# Weekly-quota lines that rise to day 6.5
 
-**Status: draft for Eric. Nothing here is applied; today's 75/90 rule is
-still live.** The change is ready as a patch (see "Applying it").
+**Status: draft for Eric, second version. Nothing here is applied; today's
+75/90 rule is still live.** The change is ready as a patch (see "Applying
+it"). This version reaches 100% at day 6.5 and always holds at 100%. The
+first version lifted the quota entirely in the last 12 hours. The back-test
+uses corrected prices (see [the estimator
+evaluation](../evaluations/2026-12-15-quota-estimator.md)).
 
 ## The rule
 
-Let t be days since the weekly reset (0 to 7), and y the % of the weekly
-budget spent.
+Let t be days since the weekly reset, and y the % of the weekly budget spent.
 
-| | at t = 0 | at t = 7 | formula |
-|---|---|---|---|
-| hold line | 80% | 100% | 80 + 20·t/7 |
-| slow line | 60% | 100% | 60 + 40·t/7 |
+| | t = 0 | t = 3.25 | t = 6.5 to 7 | formula |
+|---|---|---|---|---|
+| hold line | 80% | 90% | 100% | 80 + 20·min(1, t/6.5) |
+| slow line | 60% | 80% | 100% | 60 + 40·min(1, t/6.5) |
 
-- Over the hold line: hold. Between the lines: slow. Under the slow line: go.
+- At or over the hold line: hold. Between the lines: slow. Under the slow
+  line: go.
+- **In the last 12 hours there is no pacing, but 100% still holds**, so
+  unattended jobs do not start on paid usage credits.
 - A line counts as crossed when the probability that true spend is over it
   reaches **50%** (`TRIGGER_P`, one number to tune).
-- **In the last 12 hours the weekly quota restricts nothing.**
+- The low-disk hold and the busy-hardware slow are unchanged.
 - Spending most of the budget early in the week is fine by design.
 
-**Assumption to correct if wrong:** the 12-hour lift covers the weekly-quota
-lines only. The low-disk hold and the busy-hardware slow stay as they are.
+**The 100% stop is not airtight.** Jobs check the verdict when they start and
+between units of work. A job already running when the quota runs out carries
+on, and so does everything while the checker is broken. Only switching usage
+credits off in the account guarantees no charge.
 
 ## How the uncertainty is modelled
 
 True % = Anthropic's last reading + (our spend estimate since it ÷ an
 uncertain ceiling). Only the second part is uncertain, so the spread is near
-zero just after a reading, grows with spend since then, and is widest when
-the week has no reading.
+zero just after a reading and widest when the week has no reading.
 
-The ceiling's spread is 0.31 on a log scale, about ±30%. It comes from **four
-points**, one per weekly window, comparing the ceiling we would have assumed
-with the one Anthropic's figure implied. With four points the 95% range for
-that spread is 0.19 to 0.89, and the points shifted together over time, so
-they are not independent draws. Treat any probability from it as rough.
+The ceiling's spread is set by hand at 0.35 on a log scale, about ±35%. It
+comes from **four points**, one per weekly window, at corrected prices. With
+four points the 95% range is 0.21 to 1.0, so treat any probability as rough.
 
 **At 50% this is simply the best estimate against the lines. It adds no
-safety margin.** With a fresh reading that is harmless. With a stale or
-missing one, the estimate is as likely to be low as high, and the rule does
-not get more careful.
+safety margin**, however wide the spread. That is harmless with a fresh
+reading. With a stale one the estimate is as likely to be low as high, and
+lately it has been low, because it cannot see spend outside this server.
 
 ## Back-test
 
 ### At the real readings
 
-"Our estimate" is what we would have said just before the reading arrived.
+"Estimate" is what today's method gives just before the reading, at corrected
+prices.
 
-| When (UTC) | Day | Anthropic | Our estimate | Hold / slow line | Today's rule | Proposed |
+| When (UTC) | Day | Anthropic | Estimate | Hold / slow line | Today's rule | Proposed |
 |---|---|---|---|---|---|---|
-| 11-10 18:54 | 0.9 | 11% | 12.4% | 83 / 65 | go | go |
-| 11-15 21:31 | 6.0 | 56% | 59.5% | 97 / 94 | go | go |
-| 11-20 04:32 | 3.3 | 5% | 6.8% | 89 / 79 | go | go |
-| 12-12 01:12 | 4.2 | 27% | 17.9% | 92 / 84 | go | go |
-| 12-15 14:14 | 0.7 | 13% | 9.1% | 82 / 64 | go | go |
+| 11-10 18:56 | 0.9 | 12% | 12% | 83 / 66 | go | go |
+| 11-15 21:31 | 6.0 | 56% | 39% | 99 / 97 | go | go |
+| 11-20 04:32 | 3.3 | 5% | 8% | 90 / 80 | go | go |
+| 12-12 01:12 | 4.2 | 27% | 21% | 93 / 86 | go | go |
+| 12-15 14:19 | 0.7 | 13% | 12% | 82 / 64 | go | go |
 
 Every reading was far below every line, so none separates the rules.
 
@@ -72,76 +79,73 @@ reading, so these are our estimates at the time:
 | Day | Estimate | Hold / slow line | Today's rule | Proposed |
 |---|---|---|---|---|
 | 1.0 | 44% | 83 / 66 | go | go |
-| 1.5 | 70% | 84 / 69 | go | slow |
-| 2.0 | 85% | 86 / 71 | slow | slow |
-| 3.0 | 87% | 89 / 77 | slow | slow |
-| 4.0 | 88% | 91 / 83 | slow | slow |
-| 5.0 | 88% | 94 / 89 | slow | go |
-| 6.0 | 88% | 97 / 94 | slow | go |
+| 1.5 | 70% | 85 / 69 | go | slow |
+| 2.0 | 85% | 86 / 72 | slow | slow |
+| 3.0 | 87% | 89 / 78 | slow | slow |
+| 4.0 | 88% | 92 / 85 | slow | slow |
+| 5.0 | 88% | 95 / 91 | slow | go |
+| 6.0 | 88% | 98 / 97 | slow | go |
 
-Over the week, today's rule gives 38 h go and 130 h slow. The proposed rule
-gives 86 h go, 78 h slow and 4 h hold. It slows sooner in the burst and lets
-go two days before the end, while today's rule stays slow to the reset. In
-the other weeks since 10-26 both say go throughout.
+Today's rule gives 38 h go and 130 h slow. The proposed rule gives 96 h go
+and 72 h slow, with no hold. It slows sooner in the burst and lets go more
+than two days before the reset. In the other weeks since 10-26 both say go
+throughout.
 
 ### Trigger level, and why the hourly reading matters more
 
-Stress test: the same November spend, against the smaller ceiling that
-December's readings imply, while we still believed the old one. The table
-shows the **true** % when the rule first holds:
+Stress test: the same November spend, if the true ceiling were 30% lower than
+we believed. The table shows the **true** % when the rule first holds:
 
 | Rule | No readings | Hourly readings |
 |---|---|---|
 | Today's (90% fixed) | never holds | 90% |
-| Trigger 5% | 71% | 83% |
-| Trigger 20% | 92% | 84% |
-| **Trigger 50% (proposed)** | **120%, already out** | **84%** |
+| Trigger 5% | 66% | 83% |
+| Trigger 20% | 89% | 84% |
+| **Trigger 50% (proposed)** | **never holds** | **84%** |
 | Trigger 95% | never holds | 84% |
 
 With hourly readings, now running, the trigger level moves the result by a
-point. It matters only when readings stop. Without readings, 95% would wait
-until our estimate reached about 1.7 times the line. The cautious levels
-would have held for about 125 hours of the November week, and no limit was
-hit that week.
+point. It matters only when readings stop. The cautious levels would have
+held for about 140 hours of the November week, and no limit was hit that week.
 
-The costs are not symmetric. Running out stops interactive work until the
-reset, or moves it onto paid usage credits. An early hold only delays
-unattended jobs and may leave quota unused.
+## If the readings stop
 
-**Option to accept or reject:** keep 50%, but use 20% while the newest
-reading is over 6 hours old. That covers the one case where 50% is risky.
-It is not in the patch.
+The adaptive estimator does not make a fallback unnecessary. Its spread does
+widen by itself, but at a 50% trigger the spread has no effect: the rule
+compares the middle of the estimate with the line. Two ways to be more careful:
+
+- **Simple fallback (recommended):** trigger at 20% while the newest reading
+  is over 6 hours old, 50% otherwise. It needs no trust in any model.
+- **Later, if the estimator earns it:** one trigger of 20% all the time. With
+  fresh readings the spread is so small that this costs under a point; with
+  stale ones it tightens gradually.
+
+Neither is in the patch.
 
 ## If most of the budget goes early
 
 Say spend reaches the hold line on day 0, at 80%.
 
-- The hold line then releases 20/7 = **2.9% of the budget per day**; the slow
-  line rises 5.7% per day.
-- The reserve above the hold line is 20% on day 0, 10% at mid-week and 1.4%
-  when the last 12 hours begin.
-- Hold stops only jobs that check the verdict; interactive sessions keep
-  running and draw on the same pool. Since mid-November, sessions started
-  from the projects root, the closest proxy for interactive use, averaged
-  about 2% of the budget per day. That fits, and leaves jobs about 1% a day.
-- A heavy interactive day does not fit: one busy hour has used up to 10%.
+- The hold line then releases 20/6.5 = **3.1% of the budget per day**; the
+  slow line rises 6.2% per day.
+- The reserve above the hold line is 20% on day 0, 10% at day 3.25 and nothing
+  from day 6.5.
+- Hold stops only jobs that check the verdict. Interactive use keeps drawing
+  on the same pool, including use off this server, which looks like 5 to 8%
+  of the budget per day this week. **At that rate the 20% reserve lasts two
+  and a half to four days**, so a week spent early could lock Eric out before the reset.
+  The first version of this draft counted only use on this server, about 2% a
+  day, and was too optimistic.
 
 ## The last 12 hours
 
 - **The 5-hour limit.** This account currently reports none: the last 5-hour
-  reading is from 10-25, and `/usage` lists only weekly limits. Press reports
-  say Anthropic dropped it for verified top-tier accounts around 10-30; I
-  could not confirm that on an official page. So nothing but the weekly limit
-  itself would throttle the last 12 hours. If the 5-hour limit returns, it
-  would cap each window, and unattended jobs could use up a window Eric
+  reading is from 10-25, and `/usage` lists only weekly limits. If it returns,
+  it would cap each window, and unattended jobs could use up a window Eric
   wanted. The verdict does not look at it, today or in the patch.
-- **Paid usage credits.** They are switched on for this account. With the
-  lines lifted, jobs that run past 100% could spend real money instead of
-  stopping. Either switch credits off, or still hold at 100% in the last 12
-  hours. The patch does neither, because the instruction was to lift the
-  restriction entirely.
-- **The Fable weekly limit** is separate. It is now logged but not used here;
-  it could run out first.
+- **The Fable weekly limit** is separate, and slightly ahead of the main one
+  today. It should get its own state and stop only jobs that use Fable; see
+  the evaluation. Not in the patch.
 
 ## When the checker itself breaks
 
@@ -174,12 +178,12 @@ systemctl --user restart claude-dashboard.service
 ```
 
 Then commit the three repos by path. Without `--apply` the last script only
-shows its diffs. The lines, trigger, spread and 12 hours are constants at
-the top of `coordinator/coordinator/agency.py`.
+shows its diffs. The lines, trigger and spread are constants at the top of
+`coordinator/coordinator/agency.py`.
 
 ## For Eric to decide
 
-1. Apply the lines, trigger and 12-hour lift as drafted?
-2. Does the 12-hour lift leave the disk and hardware rules alone, as assumed?
-3. In those 12 hours, stop at 100%, or let paid credits cover the rest?
-4. Use a 20% trigger while readings are stale, or 50% always?
+1. Apply the lines, the 50% trigger and the 100% stop as drafted?
+2. Add the simple fallback: 20% trigger when the newest reading is over 6
+   hours old?
+3. Switch usage credits off in the account, as the only airtight stop?
