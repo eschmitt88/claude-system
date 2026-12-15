@@ -1,0 +1,12 @@
+[Unit]
+Description=Hourly plan-usage reading, ten minutes before the hour
+
+[Timer]
+# The weekly window resets on the hour, so :50 always catches its last minutes.
+OnCalendar=*:50
+OnBootSec=3min
+AccuracySec=10s
+Unit=claude-usage-reading.service
+
+[Install]
+WantedBy=timers.target

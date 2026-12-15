@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Optional
 
-from . import agency, ccusage, config, jobs
+from . import agency, ccusage, config, jobs, ratelimits
 from .readers import latest_hardware_sample, tokens_in_last
 
 
@@ -61,7 +61,7 @@ def _observed_line(label: str, w: Optional[dict]) -> Optional[str]:
         return None
     age = w.get("observation_age_min") or 0
     age_s = f"{age}m" if age < 120 else f"{age / 60:.0f}h"
-    stale = "  (stale anchor)" if age > 24 * 60 else ""
+    stale = "  (stale anchor)" if age > ratelimits.STALE_AFTER_H * 60 else ""
     lim = w.get("calibrated_limit_usd")
     lim_s = f"${lim:,.0f}" if lim else "static"
     return (
@@ -105,7 +105,7 @@ def render(as_json: bool = False) -> str:
     if cc_block or cc_7d:
         observed = any((w or {}).get("limit_basis") in ("observed", "calibrated")
                        for w in (cc_block, cc_7d))
-        src = ("Anthropic-reported % via status line + transcript spend since"
+        src = ("Anthropic-reported % + transcript spend since"
                if observed else "via ccusage — reads ~/.claude/projects/*.jsonl")
         out.append(f"=== Claude quota ({src}) ===")
         if cc_block:
@@ -153,7 +153,7 @@ def render(as_json: bool = False) -> str:
             if line:
                 out.append(line)
         if not observed:
-            out.append("  note: no status-line reading yet — % is ccusage spend against a")
+            out.append("  note: no reading from Anthropic yet — % is ccusage spend against a")
             out.append("        static ceiling (5h % especially rough: hour-rounded blocks).")
     else:
         out.append("=== Claude quota (sum of observed Stop-hook events) ===")

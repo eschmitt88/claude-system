@@ -1,0 +1,9 @@
+[Unit]
+Description=Record Anthropic's reported plan usage (claude -p /usage; no tokens)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={{REPO_ROOT}}/coordinator/.venv/bin/claude-coordinator-usage
+TimeoutStartSec=150
+Nice=10

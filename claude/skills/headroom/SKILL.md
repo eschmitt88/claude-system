@@ -9,11 +9,13 @@ description: Sub-second, read-only snapshot of Claude quota (5h and weekly), har
 ~/claude-system/coordinator/.venv/bin/claude-coordinator-status [--json]
 ```
 
-- **Claude quota**, 5h and weekly. The basis is Anthropic's own %, which
-  Claude Code passes to the status line (`hooks/statusline.sh` stores the
-  newest reading); the display is that reading plus spend since, read from
-  the session transcripts. Readings only arrive from interactive sessions,
-  so the anchor line shows its age and is flagged stale after 24h.
+- **Claude quota**, 5h and weekly. The basis is Anthropic's own %, read
+  hourly by `claude-usage-reading.timer` (and by the status line of any
+  terminal session); the display is that reading plus spend since, read
+  from the session transcripts. Past 6h without a reading the anchor line
+  says `stale` and the verdict headline says how old the estimate is. An
+  account with no 5-hour limit gets no 5h reading, and the 5h % is then
+  only a rough `ccusage` figure.
   Ceilings calibrate themselves from logged readings (bonus weeks
   included). With no reading in the window it falls back to the calibrated
   ceiling, then to `ccusage` against the static `QUOTA_*` values in
@@ -25,6 +27,6 @@ description: Sub-second, read-only snapshot of Claude quota (5h and weekly), har
   (`~/claude-system/claude/rules/agency.md`).
 
 If something looks wrong: "no samples yet" means the poller timer is down
-(`systemctl --user enable --now claude-hw-poller.timer`); "no status-line
-reading yet" clears once any interactive session answers
-(`jq . ~/.claude/state/rate-limits.json`).
+(`systemctl --user enable --now claude-hw-poller.timer`); a stale or
+missing quota reading means `claude-usage-reading.service` is failing (its
+journal says why; run `claude-coordinator-usage` by hand to retry).

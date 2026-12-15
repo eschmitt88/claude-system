@@ -201,8 +201,9 @@ instead, which renders the same directory convention.
 A single sqlite database at `~/.claude/state.db` tracks:
 
 - **Claude quota** — per-turn token spend (the Stop hook, deduped per
-  response and including subagents), alongside the quota % Anthropic reports
-  to the status line.
+  response and including subagents), alongside the quota % Anthropic
+  reports, read hourly with `claude -p /usage`
+  ([decision 0003](docs/decisions/0003-scheduled-quota-readings.md)).
 - **Hardware** — GPU/CPU/RAM/disk samples (30s cadence).
 
 Skills consult the coordinator via `/headroom`. (An admission layer —

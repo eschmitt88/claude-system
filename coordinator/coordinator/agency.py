@@ -21,7 +21,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from . import ccusage
+from . import ccusage, ratelimits
 from .readers import latest_hardware_sample
 
 # A scheduled GPU job starting within this many minutes is "imminent": GPU
@@ -72,6 +72,25 @@ def _pace(weekly: Optional[dict]) -> dict:
     return out
 
 
+def _reading(weekly: Optional[dict]) -> dict:
+    """How much of the weekly % is Anthropic's figure: its age, whether that
+    is stale, and a note to show when it is. Never changes the verdict."""
+    out = {"reading_age_h": None, "reading_stale": None, "note": None}
+    if not weekly:
+        return out
+    if weekly.get("observed_pct") is not None:
+        age = (weekly.get("observation_age_min") or 0) / 60
+        out.update(reading_age_h=age, reading_stale=age > ratelimits.STALE_AFTER_H)
+        if out["reading_stale"]:
+            out["note"] = f"estimate is {age:.0f}h stale"
+        return out
+    age = ratelimits.age_hours("seven_day")
+    out.update(reading_age_h=age, reading_stale=True)
+    newest = "none on record" if age is None else f"newest is {age:.0f}h old"
+    out["note"] = f"estimate has no Anthropic reading this week ({newest})"
+    return out
+
+
 def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
             hw: Optional[dict] = None) -> dict:
     """Compute the agency verdict. Args can be injected to avoid re-running
@@ -82,7 +101,13 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
         hw = latest_hardware_sample() or {}
 
     p = _pace(weekly)
+    reading = _reading(weekly)
+    note = reading.pop("note")
+    p.update(reading)
     reasons: list[str] = []
+    if note:
+        reasons.append(f"{note} — the weekly % is our guess from local spend; "
+                       "check `systemctl --user status claude-usage-reading.timer`")
 
     # ---- token room ----
     if p["pct"] is None:
@@ -161,6 +186,8 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
     pieces = []
     if p["pct"] is not None:
         pieces.append(f"{p['pct']:.0f}% weekly used")
+    if note:
+        pieces.append(note)
     if p["hours_to_reset"] is not None:
         pieces.append(f"{p['hours_to_reset']:.0f}h to reset")
     pieces.append("resources idle" if hw_room == "free" else f"resources {hw_room}")

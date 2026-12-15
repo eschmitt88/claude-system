@@ -272,7 +272,7 @@
       <tr><td>SessionStart</td><td class="mono">session-start.sh</td><td>Primes the session (context/state at startup).</td></tr>
       <tr><td>PreCompact</td><td class="mono">pre-compact.sh</td><td>Preserves load-bearing context before the harness compacts the window.</td></tr>
       <tr><td>Stop</td><td class="mono">token_logger.sh</td><td>Records each turn's token spend (deduped per response, subagents included) to <code>state.db</code> and the project's token log.</td></tr>
-      <tr><td>statusLine</td><td class="mono">statusline.sh</td><td>Renders the status line and records Anthropic's reported quota %, which anchors <code>/headroom</code>.</td></tr>
+      <tr><td>statusLine</td><td class="mono">statusline.sh</td><td>Renders the status line and records Anthropic's reported quota % (terminal sessions only; the hourly <code>claude-usage-reading.timer</code> covers the rest).</td></tr>
       <tr><td>SessionEnd</td><td class="mono">session-end.sh</td><td>Writes the daily journal and commits + pushes it (scoped to <code>journal/</code>) in every git repo, backstops <code>/wrap</code>, and (opt-in via <code>budget.yaml git.auto_push</code>) commits <code>_meta/</code> and <code>NOTES.md</code> and pushes, retrying leftover unpushed commits. Other uncommitted work stays where it is.</td></tr>
     </tbody>
   </table>
@@ -350,6 +350,7 @@
         <tr><td class="mono">poller</td><td>hardware sampler (systemd timer)</td></tr>
         <tr><td class="mono">jobs</td><td>ledger, forecast, window search, capacity gate, attributed launcher</td></tr>
         <tr><td class="mono">transcripts / token_log</td><td>deduped usage straight from session transcripts</td></tr>
+        <tr><td class="mono">usage_reading</td><td>hourly quota reading through <code>claude -p /usage</code> (systemd timer, no tokens)</td></tr>
         <tr><td class="mono">ratelimits / calibrate / ccusage</td><td>quota anchored on Anthropic's reported %, self-calibrating ceilings, ccusage fallback</td></tr>
         <tr><td class="mono">agency</td><td>GO / SLOW / HOLD verdict from quota pacing + hardware + schedule</td></tr>
       </table>
@@ -364,6 +365,7 @@
       <tr><td class="mono">claude-coordinator-agency</td><td>agency: max skills</td><td>the GO / SLOW / HOLD verdict, as JSON for skills</td></tr>
       <tr><td class="mono">claude-coordinator-jobs</td><td>/jobs, SessionStart</td><td>brief, forecast, window, run, gate, health and more</td></tr>
       <tr><td class="mono">claude-coordinator-calibrate</td><td>poller</td><td>refits plan ceilings from logged quota readings</td></tr>
+      <tr><td class="mono">claude-coordinator-usage</td><td>systemd, hourly</td><td>records Anthropic's reported quota %; fails its unit once readings are stale</td></tr>
       <tr><td class="mono">claude-coordinator-poll</td><td>systemd</td><td>one hardware sample → state.db</td></tr>
       <tr><td class="mono">claude-coordinator-init</td><td>install</td><td>create the schema</td></tr>
     </tbody>
