@@ -11,12 +11,23 @@ revised: "2026-12-15"
 # Weekly-quota lines that rise to day 6.5
 
 **Status: accepted by Eric and applied on 2026-12-15.** Where the text says
-"today's rule", it means the fixed 75/90 rule this replaced. Still undecided,
-so not switched on: the stale-reading fallback (`STALE_TRIGGER_P`, off) and
-anything about paid usage credits. This version reaches 100% at day 6.5 and always holds at 100%. The
-first version lifted the quota entirely in the last 12 hours. The back-test
+"today's rule", it means the fixed 75/90 rule this replaced. The
+stale-reading fallback (`STALE_TRIGGER_P`) is accepted but **not switched on
+yet**. This version reaches 100% at day 6.5 and always holds at 100%. The first
+version lifted the quota entirely in the last 12 hours. The back-test
 uses corrected prices (see [the estimator
 evaluation](../evaluations/2026-12-15-quota-estimator.md)).
+
+## Intent
+
+**Slow does the pacing; hold should be rare.** In Eric's words: "generally, we
+don't wanna hit a hold ... hopefully the slow is effective enough". Frequent
+holds would mean the slow line, or what jobs do when told to go slow, needs
+changing.
+
+To check that later, each hourly run of `claude-usage-reading.timer` logs the
+time, verdict, quota zone, estimated %, both lines and server spend to
+`~/.claude/state/agency-verdicts.ndjson`. No analysis exists yet.
 
 ## The rule
 
@@ -29,17 +40,18 @@ Let t be days since the weekly reset, and y the % of the weekly budget spent.
 
 - At or over the hold line: hold. Between the lines: slow. Under the slow
   line: go.
-- **In the last 12 hours there is no pacing, but 100% still holds**, so
-  unattended jobs do not start on paid usage credits.
+- **In the last 12 hours there is no pacing, but 100% still holds**, so no new
+  unattended job starts on paid usage credits.
 - A line counts as crossed when the probability that true spend is over it
   reaches **50%** (`TRIGGER_P`, one number to tune).
 - The low-disk hold and the busy-hardware slow are unchanged.
 - Spending most of the budget early in the week is fine by design.
 
-**The 100% stop is not airtight.** Jobs check the verdict when they start and
-between units of work. A job already running when the quota runs out carries
-on, and so does everything while the checker is broken. Only switching usage
-credits off in the account guarantees no charge.
+**Running jobs are never interrupted by this rule.** Hold only stops new
+unattended work: jobs check the verdict when they start, and some again before
+their next unit of work. A job already running can carry past 100% onto paid
+usage credits. **That is Eric's deliberate choice (2026-12-15): credits stay
+on**, because "we don't wanna stop jobs ... we don't wanna interrupt stuff".
 
 ## How the uncertainty is modelled
 
@@ -142,6 +154,8 @@ Say spend reaches the hold line on day 0, at 80%.
 
 ## The last 12 hours
 
+- **Paid usage credits** stay on, and a running job may use them; see "The
+  rule".
 - **The 5-hour limit.** This account currently reports none: the last 5-hour
   reading is from 10-25, and `/usage` lists only weekly limits. If it returns,
   it would cap each window, and unattended jobs could use up a window Eric
@@ -192,6 +206,7 @@ shows its diffs. The lines, trigger and spread are constants at the top of
 ## Decisions
 
 1. The lines, the 50% trigger and the 100% stop: **accepted 2026-12-15.**
-2. Open: add the simple fallback, a 20% trigger when the newest reading is
-   over 6 hours old?
-3. Open: switch usage credits off in the account, as the only airtight stop?
+2. The simple fallback, a 20% trigger when the newest reading is over 6 hours
+   old: accepted 2026-12-15, **not switched on yet**.
+3. Paid usage credits: **they stay on (2026-12-15).** Running jobs are not
+   interrupted, and may carry past 100% onto credits.

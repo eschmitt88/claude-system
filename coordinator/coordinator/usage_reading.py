@@ -28,10 +28,13 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import quota_shadow, ratelimits
+from . import agency, ccusage, quota_shadow, ratelimits
 
 KINDS = {"session": "five_hour", "weekly_all": "seven_day"}
 _TIMEOUT_S = 90
+# One line per hourly run: what the verdict was, to check later how often hold
+# is reached and whether slow lowers the spend rate. Holds $: never in git.
+VERDICT_LOG = ratelimits.STATE_DIR / "agency-verdicts.ndjson"
 
 
 class ReadingError(Exception):
@@ -109,15 +112,37 @@ def parse(stream: str) -> dict:
 
 
 def _shadow(step, *args):
-    """Run one shadow-estimator step; never let it cost us the reading."""
+    """Run a step that must never cost us the reading."""
     try:
         return step(*args)
     except Exception as e:
-        print(f"shadow estimator skipped: {type(e).__name__}: {e}")
+        print(f"{getattr(step, '__name__', step)} skipped: {type(e).__name__}: {e}")
         return None
 
 
+def log_verdict() -> None:
+    """Append the verdict in force now. `zone` is the quota side alone, so a
+    slow caused by busy hardware can be told from one caused by the quota."""
+    weekly = ccusage.weekly_anchored()
+    v = agency.verdict(weekly=weekly)
+    p = v["weekly"]
+    row = {"t": int(time.time()), "verdict": v["verdict"], "aggressiveness": v["aggressiveness"],
+           "zone": p["zone"], "pct": p["pct"], "hold_line": p["hold_line"], "slow_line": p["slow_line"],
+           "hours_to_reset": p["hours_to_reset"], "reading_age_h": p["reading_age_h"],
+           "server_usd": (weekly or {}).get("cost_usd")}
+    row = {k: round(x, 2) if isinstance(x, float) else x for k, x in row.items()}
+    with open(VERDICT_LOG, "a", opener=lambda f, flags: os.open(f, flags, 0o600)) as fh:
+        fh.write(json.dumps(row, separators=(",", ":")) + "\n")
+
+
 def main() -> int:
+    """Take a reading, then log the verdict, reading or not."""
+    rc = read()
+    _shadow(log_verdict)
+    return rc
+
+
+def read() -> int:
     """Exit 0 on a reading, or on a miss while the newest reading is still
     fresh; exit 1 once it is stale, which the job ledger reports as a
     failing job (session-start notice, one push a day)."""

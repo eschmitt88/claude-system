@@ -106,18 +106,35 @@ def test_main_fails_only_when_stale():
     _reset()
     fetch, usage_reading.fetch = usage_reading.fetch, lambda: "garbage"
     try:
-        assert usage_reading.main() == 1   # nothing on record
+        assert usage_reading.read() == 1   # nothing on record
         now = int(time.time())
         ratelimits.record("seven_day", 13, RESET, now - 3600, "usage")
-        assert usage_reading.main() == 0   # a miss, but still fresh
+        assert usage_reading.read() == 0   # a miss, but still fresh
         _reset()
         ratelimits.record("seven_day", 13, RESET, now - int((ratelimits.STALE_AFTER_H + 1) * 3600), "usage")
-        assert usage_reading.main() == 1
+        assert usage_reading.read() == 1
         usage_reading.fetch = lambda: _stream([WEEKLY])
-        assert usage_reading.main() == 0
+        assert usage_reading.read() == 0
         assert ratelimits.age_hours("seven_day") < 0.1
     finally:
         usage_reading.fetch = fetch
+
+
+def test_verdict_is_logged_even_when_the_reading_fails():
+    _reset()
+    saved = usage_reading.fetch, usage_reading.ccusage.weekly_anchored
+    usage_reading.fetch = lambda: "garbage"
+    usage_reading.ccusage.weekly_anchored = lambda: _weekly(observed_pct=10.0, observation_age_min=30, cost_usd=1.234)
+    try:
+        usage_reading.main()
+        usage_reading.ccusage.weekly_anchored = lambda: 1 / 0
+        usage_reading.main()                            # a broken verdict is skipped, not fatal
+    finally:
+        usage_reading.fetch, usage_reading.ccusage.weekly_anchored = saved
+    rows = [json.loads(x) for x in usage_reading.VERDICT_LOG.read_text().splitlines()]
+    assert len(rows) == 1
+    assert rows[0]["pct"] == 10.0 and rows[0]["zone"] == "go" and rows[0]["server_usd"] == 1.23
+    assert rows[0]["hold_line"] >= 80 and rows[0]["slow_line"] >= 60 and rows[0]["t"] > 0
 
 
 def _weekly(**kw):

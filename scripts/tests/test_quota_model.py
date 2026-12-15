@@ -170,7 +170,7 @@ def test_shadow_failure_never_costs_the_reading():
     saved = usage_reading.fetch, quota_shadow.before
     usage_reading.fetch, quota_shadow.before = (lambda: json.dumps(report)), boom
     try:
-        assert usage_reading.main() == 0
+        assert usage_reading.read() == 0
     finally:
         usage_reading.fetch, quota_shadow.before = saved
     assert ratelimits.latest("seven_day")["used_pct"] == 13
