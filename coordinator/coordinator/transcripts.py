@@ -29,8 +29,14 @@ PROJECTS_DIR = Path(
 # $/MTok: input, output, cache read, cache write 5m, cache write 1h.
 # Matched by longest model-id prefix. Cache writes are 1.25x (5m) / 2x
 # (1h) input; cache reads are 0.1x input except where a model's price
-# list says otherwise (Fable 5.1, Opus 5.5).
+# list says otherwise (Fable 5.1 and 5.2, Opus 5.5, Sonnet 5.5).
+# Checked 2026-12-15: platform.claude.com/docs/en/about-claude/pricing
+# A new point release needs its own row: the prefix match silently falls
+# back to the older model's rates (until 2026-12-15 Fable 5.2 was priced as
+# Fable 5, with cache reads 5x too dear).
 PRICING_PER_MTOK = {
+    "claude-fable-5-2": (8.0, 40.0, 0.20, 10.0, 16.0),
+    "claude-mythos-5-2": (8.0, 40.0, 0.20, 10.0, 16.0),
     "claude-fable-5-1": (10.0, 50.0, 0.25, 12.5, 20.0),
     "claude-mythos-5-1": (10.0, 50.0, 0.25, 12.5, 20.0),
     "claude-fable-5": (10.0, 50.0, 1.00, 12.5, 20.0),
@@ -38,10 +44,17 @@ PRICING_PER_MTOK = {
     "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0, 8.0),
     "claude-opus-5": (5.0, 25.0, 0.50, 6.25, 10.0),
     "claude-opus-4": (5.0, 25.0, 0.50, 6.25, 10.0),
+    "claude-opus-4-1": (15.0, 75.0, 1.50, 18.75, 30.0),
+    "claude-opus-4-2025": (15.0, 75.0, 1.50, 18.75, 30.0),  # Opus 4.0, dated ids
+    "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5, 4.0),
     "claude-sonnet-5": (2.0, 10.0, 0.20, 2.5, 4.0),
     "claude-sonnet-4": (3.0, 15.0, 0.30, 3.75, 6.0),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125, 0.20),
     "claude-haiku-4": (1.0, 5.0, 0.10, 1.25, 2.0),
 }
+# Models priced by prompt length: over `limit` input tokens (cache included)
+# the whole request costs `factor` times the row above.
+LONG_PROMPT = {"claude-haiku-5-5": (100_000, 5.0)}
 _PREFIXES = sorted(PRICING_PER_MTOK, key=len, reverse=True)
 # Fast mode bills 2x the standard rates.
 _FAST_MULTIPLIER = 2.0
@@ -77,6 +90,7 @@ class Record:
     tokens: int
     cost_usd: float
     cache_read_tokens: int
+    model: str = ""
 
 
 def _parse_ts(raw: str) -> Optional[float]:
@@ -119,6 +133,9 @@ def _record(d: dict, usage: Usage) -> Optional[Record]:
                 + cc_5m * r_5m + cc_1h * r_1h) / 1_000_000
         if u.get("speed") == "fast":
             cost *= _FAST_MULTIPLIER
+        for prefix, (limit, factor) in LONG_PROMPT.items():
+            if model.startswith(prefix) and inp + cr + cc > limit:
+                cost *= factor
     else:
         usage.unpriced_tokens += tokens
 
@@ -130,7 +147,7 @@ def _record(d: dict, usage: Usage) -> Optional[Record]:
     usage.n_messages += 1
     if model:
         usage.models.add(model)
-    return Record(ts=0.0, tokens=tokens, cost_usd=cost, cache_read_tokens=cr)
+    return Record(ts=0.0, tokens=tokens, cost_usd=cost, cache_read_tokens=cr, model=model)
 
 
 def scan(t0: datetime, t1: Optional[datetime] = None) -> tuple[Usage, list[Record]]:
