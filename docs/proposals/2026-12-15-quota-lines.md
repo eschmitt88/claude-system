@@ -2,16 +2,18 @@
 kind: proposal
 slug: quota-lines
 date: "2026-12-15"
-status: proposed
+status: accepted
+applied: "2026-12-15"
 builds_on: 0003-scheduled-quota-readings
 revised: "2026-12-15"
 ---
 
 # Weekly-quota lines that rise to day 6.5
 
-**Status: draft for Eric, second version. Nothing here is applied; today's
-75/90 rule is still live.** The change is ready as a patch (see "Applying
-it"). This version reaches 100% at day 6.5 and always holds at 100%. The
+**Status: accepted by Eric and applied on 2026-12-15.** Where the text says
+"today's rule", it means the fixed 75/90 rule this replaced. Still undecided,
+so not switched on: the stale-reading fallback (`STALE_TRIGGER_P`, off) and
+anything about paid usage credits. This version reaches 100% at day 6.5 and always holds at 100%. The
 first version lifted the quota entirely in the last 12 hours. The back-test
 uses corrected prices (see [the estimator
 evaluation](../evaluations/2026-12-15-quota-estimator.md)).
@@ -120,7 +122,8 @@ compares the middle of the estimate with the line. Two ways to be more careful:
   fresh readings the spread is so small that this costs under a point; with
   stale ones it tightens gradually.
 
-Neither is in the patch.
+Neither is in use. The first is built in as one constant, `STALE_TRIGGER_P`:
+`None` is off, `0.20` switches it on.
 
 ## If most of the budget goes early
 
@@ -159,12 +162,17 @@ go.** What changes is that it gets loud:
 - On a crash, a hang (2 minutes) or an answer without a verdict, it returns
   `unknown` and sends one alert through the existing `claude_alert` path.
 - One alert per failure streak, shared by all callers, reset by the next good
-  answer. A failed push is not retried.
+  answer. A failed push is not retried. A second streak on the same day alerts
+  the next day, if the checker is still broken then.
 
 `/digest` had the same gap: its instructions said only what to do on `hold`.
 The other skills that follow `agency.md` get the fix with it.
 
 ## Applying it
+
+Done on 2026-12-15 with these steps. The patch is kept as the record of what
+was reviewed; the fallback constant and the same-day alert rule were added on
+top.
 
 ```sh
 cd ~/claude-system
@@ -181,9 +189,9 @@ Then commit the three repos by path. Without `--apply` the last script only
 shows its diffs. The lines, trigger and spread are constants at the top of
 `coordinator/coordinator/agency.py`.
 
-## For Eric to decide
+## Decisions
 
-1. Apply the lines, the 50% trigger and the 100% stop as drafted?
-2. Add the simple fallback: 20% trigger when the newest reading is over 6
-   hours old?
-3. Switch usage credits off in the account, as the only airtight stop?
+1. The lines, the 50% trigger and the 100% stop: **accepted 2026-12-15.**
+2. Open: add the simple fallback, a 20% trigger when the newest reading is
+   over 6 hours old?
+3. Open: switch usage credits off in the account, as the only airtight stop?

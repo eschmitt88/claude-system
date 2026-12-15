@@ -3,11 +3,10 @@ should spend *right now*.
 
 Combines two signals:
 
-1. **Reset-anchored token pacing.** The weekly quota resets, so unused
-   tokens are wasted ("use it or lose it"). We compare tokens used so far
-   against a steady spend that would consume the weekly limit exactly at
-   reset. Being *behind* that pace (especially as the reset nears) means
-   there is slack to spend more aggressively.
+1. **Weekly quota against two rising lines.** The quota resets, so unused
+   tokens are wasted ("use it or lose it"). The % spent is compared with a
+   hold line and a slow line that both rise to 100% twelve hours before
+   the reset; from there only 100% itself holds.
 2. **Live hardware headroom.** CPU / RAM / GPU utilization and free disk
    from the latest poller sample. Below ~50% utilization there is room to
    run more work concurrently.
@@ -18,6 +17,7 @@ without a human gate. Pure read path — no writes.
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Optional
 
@@ -34,10 +34,25 @@ BUSY_PCT = 50.0
 GPU_BUSY_PCT = 50.0
 # Never run the tree dry — hold autonomous work if free disk drops below this.
 MIN_DISK_FREE_GB = 25.0
-# Weekly quota guardrail — hold once this fraction of the weekly budget is spent.
-WEEKLY_HOLD_PCT = 90.0
-# How far behind steady pace counts as "ample" room to spend.
-AMPLE_SLACK_FRAC = 0.15
+# Weekly-quota lines: % of the weekly budget at the start of the window,
+# rising linearly to 100% at LINES_TOP_DAY and flat from there to the reset
+# on day 7. Over the hold line = hold, between = slow, under the slow line =
+# go. So the last 12 hours have no pacing, but 100% still holds: unattended
+# work must stop at the cap, not run on to paid usage credits.
+HOLD_START = 80.0
+SLOW_START = 60.0
+LINES_TOP_DAY = 6.5
+# A line counts as crossed when P(true % is over it) reaches this. 0.5 is
+# the median estimate against the line, with no safety margin; lower is
+# more cautious when the newest reading is old.
+TRIGGER_P = 0.50
+# The trigger while the newest reading is stale (ratelimits.STALE_AFTER_H) or
+# missing. None = off, TRIGGER_P always applies; 0.20 is the proposed value,
+# not decided yet (docs/proposals/2026-12-15-quota-lines.md).
+STALE_TRIGGER_P = None
+# Spread (log scale) of the true weekly ceiling around our estimate of it:
+# RMS of four out-of-sample errors, so itself known only to about 0.21-1.0.
+CEILING_SIGMA = 0.35
 
 
 def _pace(weekly: Optional[dict]) -> dict:
@@ -45,6 +60,7 @@ def _pace(weekly: Optional[dict]) -> dict:
     out = {
         "pct": None, "used": None, "limit": None, "remaining": None,
         "hours_to_reset": None, "slack_frac": None,
+        "hold_line": None, "slow_line": None, "zone": None,
     }
     if not weekly or not weekly.get("max20x_limit_tokens"):
         return out
@@ -57,6 +73,7 @@ def _pace(weekly: Optional[dict]) -> dict:
     pct = weekly.get("pct_vs_max20x_limit")
     out["pct"] = pct if pct is not None else 100.0 * used / limit
     out["remaining"] = max(0, int(limit * (1 - out["pct"] / 100)))
+    elapsed = 0.0  # window bounds unreadable: the week's strictest lines
     try:
         start = datetime.fromisoformat(weekly["window_start"])
         end = datetime.fromisoformat(weekly["window_end"])
@@ -69,7 +86,35 @@ def _pace(weekly: Optional[dict]) -> dict:
             out["slack_frac"] = elapsed - out["pct"] / 100
     except (ValueError, KeyError, TypeError):
         pass
+    out.update(_zone(out["pct"], weekly, elapsed))
     return out
+
+
+def _p_over(line: float, observed: float, since: float) -> float:
+    """P(true % > line), given Anthropic's last reading and our estimate of
+    the % spent since it. Only `since` is uncertain: it was divided by an
+    estimated ceiling, off by a lognormal factor. No reading this week:
+    observed = 0 and everything is `since`."""
+    if observed >= line:
+        return 1.0
+    if since <= 0:
+        return 0.0
+    z = math.log(since / (line - observed)) / CEILING_SIGMA
+    return 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+
+def _zone(pct: float, weekly: dict, elapsed: float) -> dict:
+    """Which side of the two lines the week is on, `elapsed` (0..1) into it."""
+    rise = min(1.0, elapsed * 7 / LINES_TOP_DAY)
+    hold, slow = (a + (100.0 - a) * rise for a in (HOLD_START, SLOW_START))
+    observed = weekly.get("observed_pct") or 0.0
+    p_hold, p_slow = (_p_over(x, observed, pct - observed) for x in (hold, slow))
+    stale = (weekly.get("observed_pct") is None
+             or (weekly.get("observation_age_min") or 0) / 60 > ratelimits.STALE_AFTER_H)
+    trigger = STALE_TRIGGER_P if stale and STALE_TRIGGER_P is not None else TRIGGER_P
+    zone = "hold" if p_hold >= trigger else "slow" if p_slow >= trigger else "go"
+    return {"hold_line": hold, "slow_line": slow, "p_over_hold": round(p_hold, 3),
+            "p_over_slow": round(p_slow, 3), "zone": zone}
 
 
 def _reading(weekly: Optional[dict]) -> dict:
@@ -113,24 +158,14 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
     if p["pct"] is None:
         token_room = "unknown"
         reasons.append("token usage unknown (ccusage unavailable) — pacing conservatively")
-    elif p["pct"] >= WEEKLY_HOLD_PCT:
-        token_room = "blocked"
-        reasons.append(f"weekly budget {p['pct']:.0f}% spent — hold to avoid exhausting quota")
-    elif (p["slack_frac"] or 0) > AMPLE_SLACK_FRAC or p["pct"] < 50:
-        token_room = "ample"
-        if (p["slack_frac"] or 0) > AMPLE_SLACK_FRAC and p["hours_to_reset"] is not None:
-            reasons.append(
-                f"behind pace by {p['slack_frac']*100:.0f}% of weekly budget with "
-                f"{p['hours_to_reset']:.0f}h to reset — spend it before it resets"
-            )
-        else:
-            reasons.append(f"only {p['pct']:.0f}% of weekly budget spent — room to spend")
-    elif p["pct"] < 75:
-        token_room = "moderate"
-        reasons.append(f"weekly budget {p['pct']:.0f}% spent — moderate room")
     else:
-        token_room = "tight"
-        reasons.append(f"weekly budget {p['pct']:.0f}% spent — getting tight")
+        token_room = {"hold": "blocked", "slow": "tight", "go": "ample"}[p["zone"]]
+        lines = f"hold line {p['hold_line']:.0f}%, slow line {p['slow_line']:.0f}%"
+        reasons.append({
+            "hold": f"{p['pct']:.0f}% of weekly budget spent, over today's hold line ({lines})",
+            "slow": f"{p['pct']:.0f}% of weekly budget spent, between today's lines ({lines})",
+            "go": f"{p['pct']:.0f}% of weekly budget spent, under today's lines ({lines})",
+        }[p["zone"]])
 
     # ---- hardware room ----
     cpu = hw.get("cpu_percent")
@@ -169,19 +204,16 @@ def verdict(weekly: Optional[dict] = None, block: Optional[dict] = None,
         v, agg = "hold", "none"
     elif token_room == "ample" and hw_room == "free":
         v, agg = "go", "high"
-    elif token_room in ("ample", "moderate") and hw_room in ("free", "busy"):
-        v, agg = ("go", "normal") if hw_room == "free" else ("slow", "low")
     elif token_room == "tight" or hw_room == "busy":
         v, agg = "slow", "low"
     else:
         v, agg = "slow", "normal"
 
-    # Advisory soft budget for this session: the slack (tokens you're behind
-    # pace), capped at what remains. None when unknown.
+    # Advisory soft budget for this session: the room under the slow line.
+    # None when unknown.
     suggested = None
     if p["remaining"] is not None:
-        slack_tokens = int((p["slack_frac"] or 0) * (p["limit"] or 0))
-        suggested = max(0, min(p["remaining"], slack_tokens)) if slack_tokens > 0 else 0
+        suggested = max(0, int((p["slow_line"] - p["pct"]) / 100 * p["limit"]))
 
     pieces = []
     if p["pct"] is not None:

@@ -34,14 +34,15 @@ In a `max` repo, ask before a burst of autonomous work, and again every
 few units inside one, because quota and GPU state move:
 
 ```sh
-~/claude-system/coordinator/.venv/bin/claude-coordinator-agency --json
+bash ~/claude-system/claude/lib/agency-verdict.sh --json
 ```
 
 It returns `verdict` (`go`, `slow`, `hold`) and `aggressiveness` (`high`,
-`normal`, `low`, `none`), from reset-anchored token pacing (how far the
-weekly quota is spent against a pace that would use it exactly at reset)
-and live CPU/RAM/GPU and disk headroom. `suggested_session_tokens` is the
-advisory budget.
+`normal`, `low`, `none`), from the weekly quota against a hold line and a
+slow line that rise to 100% twelve hours before the reset and
+live CPU/RAM/GPU and disk headroom. `suggested_session_tokens` is the
+advisory budget. `unknown` means the checker is broken: carry on as `go` at
+`normal`. The script has already alerted the owner, who chose this.
 
 | aggressiveness | batch |
 |---|---|

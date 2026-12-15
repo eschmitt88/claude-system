@@ -46,8 +46,8 @@ without writing.
 6. **`agency: max` only: advance the backlog.** Under `standard` (or no
    `agency:` field) stop at step 5; curation is the user's.
    - Get the verdict:
-     `~/claude-system/coordinator/.venv/bin/claude-coordinator-agency --json`.
-     On `hold`, stop.
+     `bash ~/claude-system/claude/lib/agency-verdict.sh --json`.
+     On `hold`, stop; `unknown` (checker broken) carries on.
    - Otherwise `/fetch-paper` then `/ingest` the highest-ranked candidates,
      these plus any older uncurated ones, as many as `agency.md`'s batch
      scale allows for the current `aggressiveness`. Skip what is already in

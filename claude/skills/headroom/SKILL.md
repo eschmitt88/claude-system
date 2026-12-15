@@ -23,7 +23,9 @@ description: Sub-second, read-only snapshot of Claude quota (5h and weekly), har
 - **Hardware**: the latest 30-second sample from `claude-hw-poller.timer`.
 - **Scheduled jobs**: the box-schedule brief. `/jobs` has the detail.
 - **Agency verdict**: GO / SLOW / HOLD with reasons and a suggested session
-  budget. It drives `agency: max` repos
+  budget. The weekly % is held against a hold line (80% at the weekly reset)
+  and a slow line (60%), both rising to 100% at day 6.5 and flat after; at
+  100% it always holds. Low disk also holds, and busy hardware slows. It drives `agency: max` repos
   (`~/claude-system/claude/rules/agency.md`).
 
 If something looks wrong: "no samples yet" means the poller timer is down

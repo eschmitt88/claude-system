@@ -215,8 +215,9 @@ needs arbitration.)
 
 **Agency verdict.** `claude-coordinator-agency` (shown in `/headroom`)
 turns the quota + hardware state into a `GO / SLOW / HOLD` recommendation,
-using reset-anchored token pacing (unused weekly quota is wasted, so being
-behind pace near the reset means spend now) plus live CPU/RAM/GPU headroom.
+comparing weekly spend with a hold line and a slow line that both rise to
+100% twelve hours before the reset (unused weekly quota is wasted, but 100%
+always holds) plus live CPU/RAM/GPU headroom.
 A project opts into autonomy with `agency: max` in its `budget.yaml`: in
 those repos `/digest` auto-fetches and ingests the top candidates, and
 `/iterate` chains cycles, while the verdict permits and the `budget.yaml`
