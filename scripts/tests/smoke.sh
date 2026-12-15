@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# smoke.sh — offline smoke tests for the scripts, the Stop hook, the
-# scaffold, and drift between the system map and the repo.
+# smoke.sh — offline smoke tests for the scripts, the Stop and SessionEnd
+# hooks, the scaffold, and drift between the system map and the repo.
 # Builds a fixture project in a tmpdir, asserts each script's key behaviors.
 # Run: bash ~/claude-system/scripts/tests/smoke.sh
 set -euo pipefail
@@ -158,6 +158,35 @@ PYEOF
 check "token_logger dedupes repeated records and counts subagents" "[ \"\$TL_SUM\" = '2 13 420 1050 12 {\"Bash\": 1, \"Grep\": 1, \"Read\": 1}' ]"
 TL_DB="$(sqlite3 "$TH/.claude/state.db" 'select count(*), sum(input_tokens), sum(output_tokens), sum(cache_creation_tokens), project from token_events')"
 check "token_logger second turn adds a zero delta to state.db"      "[ '$TL_DB' = '2|13|420|1050|tproj' ]"
+
+# ---- SessionEnd hook (auto_push) --------------------------------------------
+# It commits the session records (_meta/, NOTES.md) and pushes; everything
+# else uncommitted, staged or not, stays put.
+SH="$TMP/sehome"; SP="$TMP/seproj"; SB="$TMP/seproj.git"
+mkdir -p "$SH/.claude/hooks" "$SP"/{_meta,src,experiments/2026-01-01-a}
+git init -q --bare -b main "$SB"; git init -q -b main "$SP"
+seg() { git -C "$SP" -c user.name=t -c user.email=t@example.invalid "$@"; }
+git -C "$SP" config user.name t; git -C "$SP" config user.email t@example.invalid
+touch "$SP/CLAUDE.md" "$SP/src/code.py" "$SP/src/staged.py"
+echo log > "$SP/_meta/log.md"; echo notes > "$SP/NOTES.md"
+printf 'git:\n  auto_push: true\n' > "$SP/budget.yaml"
+seg add .; seg commit -qm init; seg remote add origin "$SB"; seg push -qu origin main
+se_run() { echo "{\"session_id\":\"S1\",\"cwd\":\"$SP\"}" | HOME="$SH" bash "$HOME/claude-system/claude/hooks/session-end.sh" >/dev/null; }
+se_remote() { git -C "$SB" log --name-only --format= main | sort -u; }
+seg commit -q --allow-empty -m "earlier stranded commit"
+echo x >> "$SP/_meta/log.md"; echo x > "$SP/_meta/new.md"; echo x >> "$SP/NOTES.md"
+echo x >> "$SP/src/code.py"; echo x > "$SP/stray.txt"
+echo x >> "$SP/src/staged.py"; seg add src/staged.py
+se_run
+check "session-end pushes _meta/, NOTES.md and the journal"   "[ \"\$(git -C '$SB' show main:NOTES.md | wc -l)\" -eq 2 ] && se_remote | grep -qx _meta/new.md && se_remote | grep -q '^journal/'"
+check "session-end pushes a commit stranded earlier"          "git -C '$SB' log --format=%s main | grep -qx 'earlier stranded commit' && [ \"\$(seg rev-parse HEAD)\" = \"\$(git -C '$SB' rev-parse main)\" ]"
+check "session-end leaves all other work uncommitted"         "[ \"\$(seg status --porcelain | sort)\" = \"\$(printf ' M src/code.py\n?? stray.txt\nM  src/staged.py\n' | sort)\" ]"
+seg rm -q --cached NOTES.md; rm "$SP/NOTES.md"; seg commit -qm "drop NOTES.md" -- NOTES.md; echo y >> "$SP/_meta/log.md"
+se_run
+check "session-end works in a project without NOTES.md"       "[ \"\$(git -C '$SB' show main:_meta/log.md | tail -1)\" = y ]"
+printf -- '---\nstatus: running\n---\n' > "$SP/experiments/2026-01-01-a/README.md"; echo z >> "$SP/_meta/log.md"
+se_run
+check "session-end skips auto-push while an experiment runs"  "! git -C '$SB' show main:_meta/log.md | grep -qx z && grep -q 'auto_push skipped' '$SP/_meta/log.md'"
 
 # ---- claude_chain failure alerts ---------------------------------------------
 # Fake `claude` and `curl` on PATH: no model call, no real push.

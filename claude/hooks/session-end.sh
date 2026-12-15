@@ -99,7 +99,11 @@ if [ -d "$root/.git" ]; then
   fi
 fi
 
-# Optional auto-push to the project's git remote. Opt-in only.
+# Optional auto-push to the project's git remote. Opt-in only. Commits
+# _meta/ and NOTES.md, the session records, and pushes; never the rest of
+# the tree. Scheduled jobs and other sessions leave these repos dirty, and
+# a full sweep would commit their half-written state. Anything else
+# uncommitted stays as it is for the session that owns it.
 # Two opt-in schemas supported:
 #   1. Legacy: project.yaml at project root with `auto_push: true` at top level.
 #   2. Current: budget.yaml at project root with `git.auto_push: true` (nested).
@@ -138,17 +142,20 @@ except Exception:
       printf '%s %s auto_push skipped (experiment mid-run: %s)\n' \
         "$date_local" "$time_local" "$running" >> "$root/_meta/log.md"
     else
-      # Two reasons to engage: uncommitted local work, OR unpushed
+      # Two reasons to engage: uncommitted session records, OR unpushed
       # commits left over from a prior failed push (e.g. transient DNS
       # failure). The retry path is the important one — without it, a
       # failed push leaves HEAD ahead of origin forever unless new
       # work happens to ride along.
+      # Only paths with changes: git rejects a pathspec that matches nothing.
       have_changes=0
-      if ! git -C "$root" diff --quiet --ignore-submodules --exit-code 2>/dev/null \
-         || ! git -C "$root" diff --cached --quiet --ignore-submodules --exit-code 2>/dev/null \
-         || [ -n "$(git -C "$root" ls-files --others --exclude-standard 2>/dev/null)" ]; then
-        have_changes=1
-      fi
+      record_paths=()
+      for p in _meta NOTES.md; do
+        if [ -n "$(git -C "$root" status --porcelain -- "$p" 2>/dev/null)" ]; then
+          record_paths+=("$p")
+          have_changes=1
+        fi
+      done
 
       have_unpushed=0
       if git -C "$root" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
@@ -168,8 +175,10 @@ except Exception:
         if [ "$have_changes" -eq 1 ]; then
           # no hostname: these commits land in public repos too
           msg="session: $(date +%F)"
-          if ! { git -C "$root" add -A 2>>"$attempt_err" \
-                 && git -C "$root" commit -m "$msg" 2>>"$attempt_err"; }; then
+          # The pathspec on commit also leaves out anything another session
+          # has already staged.
+          if ! { git -C "$root" add -- "${record_paths[@]}" 2>>"$attempt_err" \
+                 && git -C "$root" commit -m "$msg" -- "${record_paths[@]}" 2>>"$attempt_err"; }; then
             commit_ok=0
           fi
         fi

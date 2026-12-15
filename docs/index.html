@@ -273,7 +273,7 @@
       <tr><td>PreCompact</td><td class="mono">pre-compact.sh</td><td>Preserves load-bearing context before the harness compacts the window.</td></tr>
       <tr><td>Stop</td><td class="mono">token_logger.sh</td><td>Records each turn's token spend (deduped per response, subagents included) to <code>state.db</code> and the project's token log.</td></tr>
       <tr><td>statusLine</td><td class="mono">statusline.sh</td><td>Renders the status line and records Anthropic's reported quota %, which anchors <code>/headroom</code>.</td></tr>
-      <tr><td>SessionEnd</td><td class="mono">session-end.sh</td><td>Writes the daily journal and commits + pushes it (scoped to <code>journal/</code>) in every git repo, backstops <code>/wrap</code>, and (opt-in via <code>budget.yaml git.auto_push</code>) commits + pushes the full project, retrying leftover unpushed commits.</td></tr>
+      <tr><td>SessionEnd</td><td class="mono">session-end.sh</td><td>Writes the daily journal and commits + pushes it (scoped to <code>journal/</code>) in every git repo, backstops <code>/wrap</code>, and (opt-in via <code>budget.yaml git.auto_push</code>) commits <code>_meta/</code> and <code>NOTES.md</code> and pushes, retrying leftover unpushed commits. Other uncommitted work stays where it is.</td></tr>
     </tbody>
   </table>
 </section>
@@ -413,8 +413,8 @@
     <li>Before compaction, <b>PreCompact</b> reminds the session to persist findings and
       to quote chat-only standing instructions into the summary.</li>
     <li><b>/wrap</b> writes Did/Findings/Next to <code>NOTES.md</code>; the
-      <b>SessionEnd</b> hook writes the journal and, if the project opts in, commits and
-      pushes what is left.</li>
+      <b>SessionEnd</b> hook writes the journal and, if the project opts in, commits
+      <code>_meta/</code> and <code>NOTES.md</code> and pushes any unpushed commits.</li>
   </ol>
   <p class="note">Division of labour: <b>skills</b> = the agent's verbs · <b>hooks and
   scripts</b> = what must hold without exception · <b>coordinator</b> = the shared
