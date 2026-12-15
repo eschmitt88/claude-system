@@ -53,6 +53,7 @@
   "tui": "fullscreen",
   "skipDangerousModePermissionPrompt": true,
   "theme": "auto",
+  "syncClaudeAiSkills": false,
   "skipAutoPermissionPrompt": true,
   "agentPushNotifEnabled": true,
   "statusLine": {
