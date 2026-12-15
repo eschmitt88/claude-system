@@ -351,6 +351,7 @@
         <tr><td class="mono">jobs</td><td>ledger, forecast, window search, capacity gate, attributed launcher</td></tr>
         <tr><td class="mono">transcripts / token_log</td><td>deduped usage straight from session transcripts</td></tr>
         <tr><td class="mono">usage_reading</td><td>hourly quota reading through <code>claude -p /usage</code> (systemd timer, no tokens)</td></tr>
+        <tr><td class="mono">quota_model / quota_shadow</td><td>adaptive quota estimator and baselines, logged in shadow before each hourly reading; not used by the verdict</td></tr>
         <tr><td class="mono">ratelimits / calibrate / ccusage</td><td>quota anchored on Anthropic's reported %, self-calibrating ceilings, ccusage fallback</td></tr>
         <tr><td class="mono">agency</td><td>GO / SLOW / HOLD verdict from quota pacing + hardware + schedule</td></tr>
       </table>
@@ -366,6 +367,7 @@
       <tr><td class="mono">claude-coordinator-jobs</td><td>/jobs, SessionStart</td><td>brief, forecast, window, run, gate, health and more</td></tr>
       <tr><td class="mono">claude-coordinator-calibrate</td><td>poller</td><td>refits plan ceilings from logged quota readings</td></tr>
       <tr><td class="mono">claude-coordinator-usage</td><td>systemd, hourly</td><td>records Anthropic's reported quota %; fails its unit once readings are stale</td></tr>
+      <tr><td class="mono">claude-coordinator-shadow</td><td>by hand</td><td>scores the shadow quota estimators against the readings</td></tr>
       <tr><td class="mono">claude-coordinator-poll</td><td>systemd</td><td>one hardware sample → state.db</td></tr>
       <tr><td class="mono">claude-coordinator-init</td><td>install</td><td>create the schema</td></tr>
     </tbody>

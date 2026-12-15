@@ -28,7 +28,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import ratelimits
+from . import quota_shadow, ratelimits
 
 KINDS = {"session": "five_hour", "weekly_all": "seven_day"}
 _TIMEOUT_S = 90
@@ -108,10 +108,20 @@ def parse(stream: str) -> dict:
     return {"readings": readings, "scoped": scoped}
 
 
+def _shadow(step, *args):
+    """Run one shadow-estimator step; never let it cost us the reading."""
+    try:
+        return step(*args)
+    except Exception as e:
+        print(f"shadow estimator skipped: {type(e).__name__}: {e}")
+        return None
+
+
 def main() -> int:
     """Exit 0 on a reading, or on a miss while the newest reading is still
     fresh; exit 1 once it is stale, which the job ledger reports as a
     failing job (session-start notice, one push a day)."""
+    predicted = _shadow(quota_shadow.before)  # before the answer is known
     try:
         got = parse(fetch())
     except ReadingError as e:
@@ -125,6 +135,8 @@ def main() -> int:
         extra = {"scoped": got["scoped"]} if r["window"] == "seven_day" and got["scoped"] else {}
         ratelimits.record(**r, observed_at=now, source="usage", **extra)
         print(f"{r['window']}: {r['used_pct']}% used, resets {datetime.fromtimestamp(r['resets_at']).isoformat()}")
+        if predicted and r["window"] == "seven_day":
+            _shadow(quota_shadow.after, predicted, r["used_pct"], r["resets_at"], got["scoped"])
     return 0
 
 
