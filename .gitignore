@@ -34,6 +34,9 @@ claude/schedule/
 # this repo). Third-party, licensed, and not this repo's to publish.
 claude/skills/synced/
 
+# Where the same sync moves old copies. Includes a private writing profile.
+claude/skills/.trash/
+
 # OS / editor
 .DS_Store
 *.swp
