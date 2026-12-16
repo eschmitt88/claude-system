@@ -2,7 +2,7 @@
 # token_logger.sh — Stop hook. Records the session's token spend after every
 # turn, as per-turn deltas, into two sinks:
 #   1. <project>/_meta/token_log.ndjson  (only inside a project; read by
-#      scripts/chain_budget.py for /iterate's budget ceilings)
+#      scripts/chain_budget.py for the ceilings of /experiment chains)
 #   2. ~/.claude/state.db token_events   (always; /headroom --json, dashboard)
 #
 # The counting lives in coordinator/token_log.py, on top of the same deduped

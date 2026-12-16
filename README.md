@@ -15,7 +15,7 @@ framework-level tour of every part and how they connect (source:
 | `claude/settings.example.json` | Scrubbed Claude Code settings (hooks, permissions). The live `~/.claude/settings.json` is a private real file, seeded from this once. |
 | `claude/rules/` | Framework rules (`evaluation.md` = HCE discipline, `agency.md` = autonomy levels). Not loaded globally: skills that list one under `respects:` Read it first. |
 | `claude/skills/` | Global slash-command skills — the knowledge-base group (`/discover`, `/ingest`, `/curate`, `/lint`, `/headroom`, `/jobs`, …), loaded in every project. |
-| `claude/skills-experiment/` | The experiment-loop group (`/propose`, `/implement`, `/iterate`, `/new-experiment`, `/derive-experiment`) — **not** global; linked per-project via `<project>/.claude/skills` (see "Growing a lit repo" below). |
+| `claude/skills-experiment/` | The experiment group (`/experiment`, `/new-experiment`, `/derive-experiment`) — **not** global; linked per-project via `<project>/.claude/skills` (see "Growing a lit repo" below). |
 | `claude/hooks/` | Lifecycle hooks: `SessionStart` (box schedule + NOTES tail), `PreCompact`, `Stop` (token logger), `SessionEnd` (journal, auto-push), and the status line. |
 | `claude/templates/` | Project and note templates copied by `/new-project` / `/ingest`. |
 | `coordinator/` | Python package. `state.db` schema + writers, hardware poller, **job ledger** (schedule-aware headroom: inventory of timer/cron jobs, learned GPU/RAM/CPU footprints, forecast, window search, attributed launcher) and its **capacity gate** (systemd drop-ins that make heavy jobs wait for room; see `docs/decisions/0002`), agency verdict. |
@@ -149,9 +149,10 @@ systemctl --user status claude-dashboard.service claude-hw-poller.timer
 
 ### Framework (Phases 1–5)
 
-Skills follow a `propose → implement → iterate → ensemble` loop driven
-by a user in Claude Code. `/propose` does ideation; `/implement` runs
-the proposal in the loop's one subagent; `/iterate` drives chain cycles.
+`/experiment` tests an idea and records it; how it gets there is left to
+the session. The fixed parts are the record (metrics and a Diagnostics
+block), the holdout rules and, in unattended chains, the `budget.yaml`
+ceilings and a fresh subagent to test each idea.
 Experiments live at `~/projects/research/<project>/experiments/YYYY-MM-DD-<slug>/`
 with a standard layout (README, config.yaml, metrics.json, results/,
 splits.yaml where applicable). See individual `SKILL.md` files for
@@ -220,7 +221,7 @@ comparing weekly spend with a hold line and a slow line that both rise to
 always holds) plus live CPU/RAM/GPU headroom.
 A project opts into autonomy with `agency: max` in its `budget.yaml`: in
 those repos `/digest` auto-fetches and ingests the top candidates, and
-`/iterate` chains cycles, while the verdict permits and the `budget.yaml`
+`/experiment` chains run, while the verdict permits and the `budget.yaml`
 ceilings hold. Default `agency: standard` keeps the propose-and-confirm
 behavior. See `claude/rules/agency.md`.
 
@@ -234,7 +235,7 @@ and gate queue), `/ports` (service registry), `/project/<name>`
 
 ## Growing a lit repo into an experimenting one
 
-The experiment-loop skills are scoped, not global, so a project's shape
+The experiment skills are scoped, not global, so a project's shape
 is a choice. Two ways it grows, decided by whether the experiments
 serve this repo's reading or start a new line of work:
 

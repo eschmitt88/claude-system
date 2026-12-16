@@ -9,7 +9,7 @@ related_concepts: []
 related_literature: []
 tags: []
 # members: only set when kind: ensemble — list parent experiment slugs.
-# parent:  only set when this experiment was produced via /propose --expand.
+# parent:  only set when this tests a variation of another experiment's idea.
 ---
 
 # {{SLUG}}
@@ -54,6 +54,8 @@ is itself the final-scoring pass.
 - overfitting_signal: train=<x> val=<y> gap=<z> — <interpretation> (from metrics.json)
 - delta_from_prior: vs <related_prior_slug>, <metric_delta> attributed to <cause> (metrics.json)
 - unexpected_findings: <one or two sentences, or "none">
+- seeds_run: <list of seeds | "1 (single run)">
+- metric_aggregation: <"single-run" | "mean ± std over N seeds">
 - next_candidates:
   - <one-sentence proposal 1>
   - <one-sentence proposal 2>

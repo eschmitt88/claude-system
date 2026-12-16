@@ -18,7 +18,7 @@ slug; refuse if it exists) containing:
 
 - `README.md` from `_meta/templates/experiment.md`, with `slug`, `date` and
   `status: running` filled. Keep the template's `## Diagnostics` block
-  verbatim; `/implement` and `/iterate` fill it after the run.
+  verbatim; `/experiment` fills it after the run.
 - `config.yaml`: a comment line and `seed: 42`.
 - `notes.qmd`: a YAML header and one empty code chunk.
 - `log.md`: a header only.

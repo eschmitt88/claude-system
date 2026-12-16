@@ -10,8 +10,8 @@ only the difference is appended. Summing a sink's rows therefore gives the
 session total, and each sink stays consistent even if the other missed a
 write. Two sinks:
 
-  <project>/_meta/token_log.ndjson   read by scripts/chain_budget.py (/iterate
-                                     ceilings); gitignored in projects
+  <project>/_meta/token_log.ndjson   read by scripts/chain_budget.py (/experiment
+                                     chain ceilings); gitignored in projects
   ~/.claude/state.db token_events    read by /headroom --json and the dashboard
 
 A delta is clamped at 0: a cumulative total below the recorded sum means the

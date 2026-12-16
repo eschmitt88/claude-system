@@ -16,8 +16,8 @@ the slug and the flags:
 - `<slug>`: kebab-case folder and repo name.
 - `--private`: default is **public**, because the project's Pages site
   needs it. Pass it for anything that must not be public.
-- `--experiments`: links the experiment-loop skills (`/propose`,
-  `/implement`, `/iterate`, `/new-experiment`, `/derive-experiment`).
+- `--experiments`: links the experiment skills (`/experiment`,
+  `/new-experiment`, `/derive-experiment`).
   Infer it from the request ("a project to train X" vs "a literature
   review of Y"). A literature-only project can graduate later
   (claude-system README, "Growing a lit repo").

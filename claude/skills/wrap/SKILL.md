@@ -30,7 +30,7 @@ skipped wrap means the next session opens blind.
 
 3. **Inside an experiment folder only**, add a `### Structured` block
    under `### Next`: flat YAML with the Diagnostics field names from
-   `/implement` (`intended_effect_confirmed`, `leakage_check`,
+   the experiment template (`intended_effect_confirmed`, `leakage_check`,
    `overfitting_signal`, `delta_from_prior`, `unexpected_findings`,
    `next_candidates`), using `"unclear"` or `"n/a"` rather than omitting a
    field.

@@ -39,7 +39,7 @@ than the technique. If task-specific artifacts surface unexpectedly,
 record it in `log.md` and report it with the metrics.
 
 The only permitted access is a **final-scoring pass**: invoked explicitly
-at chain end (never inside `/iterate --chain`), with the single job of
+at chain end (never inside an `/experiment` chain), with the single job of
 running the held-out evaluation and writing `final_metrics.json`. It runs
 **once per chain**. Never re-run it after further changes "to
 double-check", and never because the first number disappointed: a repeated
@@ -50,8 +50,8 @@ If you are about to touch `test/` during search, stop and flag it.
 ## 2. Two metric files per experiment
 
 - `metrics.json`: **validation-split** metrics, the search signal.
-  `/iterate` ranks and picks ensemble members by it, `/lint` reads deltas
-  from it, and Diagnostics are grounded in it.
+  Experiments are ranked by it, `/lint` reads deltas from it, and
+  Diagnostics are grounded in it.
 - `final_metrics.json`: **held-out test-split** metrics, written only by
   the final-scoring pass. Nothing in the search loop reads it.
 

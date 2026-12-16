@@ -1,6 +1,6 @@
 ---
 name: derive-experiment
-description: /derive-experiment <literature-note> turns one literature note into an experiment proposal that replicates, tests or extends its core claim in this project, in /propose's format, and back-links the proposal into the note.
+description: /derive-experiment <literature-note> turns one literature note into an experiment proposal that replicates, tests or extends its core claim in this project, in /experiment's format, and back-links the proposal into the note.
 respects:
   - ~/claude-system/claude/rules/evaluation.md
   - ~/claude-system/claude/rules/agency.md
@@ -31,10 +31,9 @@ repo or post.
    - **extend** it by combining it with something already here or
      weakening an assumption.
 
-4. **Write the proposal** exactly as `/propose` does (same frontmatter,
-   same prose body, same path). `reads:` includes the source note.
-   `related_prior:` lists any earlier experiment here that touched the
-   same claim.
+4. **Write the proposal** as `/experiment` describes ("Ideas not tested
+   yet"). `reads:` includes the source note and any earlier experiment
+   here that touched the same claim.
 
 5. **Back-link**: append the proposal's slug to the note's
    `related_experiments:`. Change nothing else in the note.

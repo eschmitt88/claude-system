@@ -34,7 +34,7 @@ definitions and thresholds live in the script, with a smoke test beside it
 - **Next action** per finding: link it, `/curate` it, implement it, or
   lower `relevance:` and move on.
 
-`HCE VIOLATION (HARD)` findings block further `/iterate` cycles until
+`HCE VIOLATION (HARD)` findings block further experiments until
 resolved. Never downgrade them to warnings.
 
 Read-only. Run weekly, or before `/wrap` at the end of a big push.

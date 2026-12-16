@@ -42,7 +42,7 @@ for f in README.md CLAUDE.md; do
 done
 
 # budget.yaml: autonomy level, and hardware hints read from this machine.
-# The hints are what /implement hands its subagent, so a placeholder there
+# The hints are what /experiment hands its subagent, so a placeholder there
 # ("gpu_count: 0") is worse than nothing. Best effort: a value that can't be
 # read keeps the template's placeholder.
 if [ -f budget.yaml ]; then

@@ -3,10 +3,10 @@
 Set per repo by `agency:` in `budget.yaml`.
 
 - **`standard`** (the default, and what a missing field means): propose and
-  wait. Candidates are left for the user to curate, `/iterate` pauses each
-  cycle, and nothing fetches, ingests or launches experiments without a
-  go-ahead.
-- **`max`**: act. Fetch, ingest, curate, propose and iterate without
+  wait. Candidates are left for the user to curate, each experiment idea
+  is confirmed first, and nothing fetches, ingests or launches experiments
+  without a go-ahead.
+- **`max`**: act. Fetch, ingest, curate and run experiments without
   pausing, while the coordinator's verdict permits and the `budget.yaml`
   ceilings hold. The point is to use headroom: weekly quota left unspent
   at the reset is wasted.
@@ -57,11 +57,11 @@ fixed number of items.
 - **`hold`**: start nothing new, even mid-burst. Log why and stop; the next
   scheduled run resumes.
 
-A unit is one paper, one candidate file or one `/iterate` cycle.
+A unit is one paper, one candidate file or one experiment.
 
 What `max` turns on, with the steps owned by each skill: `/digest` ingests
 its top candidates; `/curate` drains the standing backlog (a candidate file
-with no disposition is unfinished work); `/iterate` chains when the GPU is
+with no disposition is unfinished work); `/experiment` chains when the GPU is
 free (`hardware.gpu_free`); `/promote-moc` runs after an ingest burst and
 keeps its restraint (no thin MoCs because agency is `max`).
 
@@ -83,7 +83,7 @@ a sweep commits their half-written state under your message.
 
 - **`budget.yaml` ceilings are absolute**: `max_tokens`, `max_wall_hours`,
   `max_experiments`, `max_consecutive_no_improvement`, `max_disk_gb`.
-  `scripts/chain_budget.py` evaluates them for `/iterate` chains. Nothing
+  `scripts/chain_budget.py` evaluates them for `/experiment` chains. Nothing
   meters an ingest or curate burst against them, so there the verdict is
   the only limit.
 - **HCE still applies** (`evaluation.md`). `max` never licenses touching

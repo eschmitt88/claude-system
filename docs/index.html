@@ -112,7 +112,7 @@
     <span class="pill">single source of truth</span>
   </div>
   <div class="kpi">
-    <div><b id="kpi-skills">18</b><small>skills</small></div>
+    <div><b id="kpi-skills">16</b><small>skills</small></div>
     <div><b id="kpi-hooks">5</b><small>hooks</small></div>
     <div><b id="kpi-clis">8</b><small>coordinator CLIs</small></div>
     <div><b>1</b><small>sqlite state.db</small></div>
@@ -169,7 +169,7 @@
       <tr><td class="mono">claude/settings.example.json</td><td>Scrubbed Claude Code settings — hook wiring, permissions, effort level. The live ~/.claude/settings.json is a private real file seeded from it.</td></tr>
       <tr><td class="mono">claude/rules/</td><td>Framework rules: <code>evaluation.md</code> (HCE discipline) and <code>agency.md</code> (autonomy levels). Not loaded globally; skills that list one under <code>respects:</code> read it first.</td></tr>
       <tr><td class="mono">claude/skills/</td><td>Global slash-command skills (knowledge base, hygiene, ops), one <code>SKILL.md</code> contract each.</td></tr>
-      <tr><td class="mono">claude/skills-experiment/</td><td>The experiment-loop skills. Not global: linked into a project that runs experiments.</td></tr>
+      <tr><td class="mono">claude/skills-experiment/</td><td>The experiment skills. Not global: linked into a project that runs experiments.</td></tr>
       <tr><td class="mono">claude/lib/</td><td>Secret-free shell helpers sourced by the untracked cron wrappers.</td></tr>
       <tr><td class="mono">claude/hooks/</td><td>Shell hooks wired to harness events, plus the status line.</td></tr>
       <tr><td class="mono">claude/templates/project/</td><td>The instance scaffold copied by <code>/new-project</code>.</td></tr>
@@ -216,21 +216,19 @@
 <section id="skills">
   <h2><span class="n">04</span>Skills <span style="font-size:13px;color:var(--mut)">— one SKILL.md contract each</span></h2>
   <p class="lead">Skills are the user-facing verbs. Each is a markdown contract loaded into
-  context on invocation. Three groups: the <b>experiment loop</b> (linked per project), the
+  context on invocation. Three groups: <b>experiments</b> (linked per project), the
   <b>literature pipeline</b>, and <b>hygiene/ops</b>.
   <span class="tag t-sub">subagent</span> spawns a fresh subagent ·
   <span class="tag t-hce">HCE</span> respects <code>evaluation.md</code> ·
   <span class="tag t-commit">auto-commit</span> writes &amp; commits without a confirmation gate.</p>
 
-  <h3>Experiment loop — ideation → execution → iteration</h3>
+  <h3>Experiments</h3>
   <table>
     <thead><tr><th class="mono">skill</th><th>role</th><th></th></tr></thead>
     <tbody>
-      <tr><td class="mono">/propose</td><td>Strategic ideation from concepts, recent literature and recent experiments. Emits one proposal file, or with <code>--expand</code> several sibling proposals of an existing one. No code.</td><td><span class="tag t-hce">HCE</span></td></tr>
+      <tr><td class="mono">/experiment</td><td>Tests an idea and records it: metrics, a Diagnostics block, a final status. <code>--chain</code> runs unattended under <code>budget.yaml</code> ceilings, each idea tested by a fresh subagent that did not come up with it.</td><td><span class="tag t-sub">subagent</span> <span class="tag t-hce">HCE</span> <span class="tag t-commit">auto-commit</span></td></tr>
       <tr><td class="mono">/derive-experiment</td><td>Turns one literature note into an experiment proposal; back-links it into the note.</td><td><span class="tag t-hce">HCE</span></td></tr>
       <tr><td class="mono">/new-experiment</td><td>Scaffolds <code>experiments/YYYY-MM-DD-&lt;slug&gt;/</code> (README, config.yaml, notes.qmd, log.md, metrics.json); copies splits if HCE.</td><td><span class="tag t-hce">HCE</span> <span class="tag t-commit">auto-commit</span></td></tr>
-      <tr><td class="mono">/implement</td><td>The ideator/implementer boundary and the loop's only subagent. Runs the experiment, captures metrics, writes Diagnostics, files the proposal under <code>_done/</code> or <code>_failed/</code>.</td><td><span class="tag t-sub">subagent</span> <span class="tag t-hce">HCE</span></td></tr>
-      <tr><td class="mono">/iterate</td><td>One propose→implement cycle per call from the last Diagnostics. <code>--chain</code> runs unattended under <code>budget.yaml</code> ceilings and pivots before a stall halt; <code>--ensemble</code> combines completed experiments.</td><td><span class="tag t-hce">HCE</span></td></tr>
     </tbody>
   </table>
 
@@ -300,8 +298,8 @@
       backstop.</p></div>
     <div class="panel"><h3 style="margin-top:0">rules/agency.md</h3>
       <p>Per-project autonomy, set by <code>agency:</code> in <code>budget.yaml</code>.
-      <code>standard</code> proposes and waits. <code>max</code> fetches, ingests, proposes
-      and iterates unasked while the coordinator's verdict permits and the budget ceilings
+      <code>standard</code> proposes and waits. <code>max</code> fetches, ingests and runs
+      experiments unasked while the coordinator's verdict permits and the budget ceilings
       hold. One Confirmation principle decides what pauses: artifact writes commit
       everywhere; hypothesis selection confirms only under <code>standard</code>.</p></div>
   </div>
@@ -410,8 +408,8 @@
       <b>GO / SLOW / HOLD</b> verdict: keep working on go, only what cannot wait on a quota slow, nothing new on hold.</li>
     <li>Before a long GPU or multi-core run, the session asks <code>/jobs</code> for a
       window and launches through the attributed launcher, so the run queues behind
-      production jobs and other sessions can see it. <b>/implement</b> spawns the one
-      subagent of the experiment loop.</li>
+      production jobs and other sessions can see it. In an unattended
+      chain, <b>/experiment</b> tests each idea in a fresh subagent.</li>
     <li>Each turn, the <b>Stop</b> hook records token spend and the status line records
       Anthropic's reported quota %. A systemd timer samples hardware every 30s.</li>
     <li>Before compaction, <b>PreCompact</b> reminds the session to persist findings and

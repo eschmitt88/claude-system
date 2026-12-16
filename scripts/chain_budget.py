@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""chain_budget.py — evaluate /iterate chain halting conditions.
+"""chain_budget.py — evaluate /experiment chain halting conditions.
 
 Deterministic port of the halting arithmetic that used to live as prose
-in iterate/SKILL.md (instruction-ablation-program, phase 3). The skill
+in a skill (instruction-ablation-program, phase 3). /experiment
 supplies its chain-local counters; this script reads budget.yaml and
 the token log, evaluates every condition, and reports what tripped.
 
