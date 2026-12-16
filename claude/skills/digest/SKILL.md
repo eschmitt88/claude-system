@@ -33,11 +33,18 @@ without writing.
 3. **Search**, keep what falls inside the window, and drop any URL already
    in `raw/_candidates/**` or `literature/**`.
 
+   Where the repo has `scripts/digest_filter.py`, harvest and screen arXiv
+   with it. Change its terms by commit, not in a copy, so that what a week
+   screened out can be checked later.
+
 4. **Write** `raw/_candidates/YYYY-MM-DD-digest.md` in `/discover`'s format,
    with `source: digest` and a `window_since:` field. A second digest on
    the same day is `-digest-2`. At most 20 entries; more means the queries
    were too broad. With nothing new, still write the file with
    `n_returned: 0`: the absence of news is signal.
+
+   Every work the file names gets a line of its own with its own finding,
+   never only a place in another's line: `/curate` judges what the file says.
 
 5. **Record.** Overwrite `_meta/last_digest` with the current UTC ISO
    timestamp, append `YYYY-MM-DD digest n=<count> window_since=<iso>`

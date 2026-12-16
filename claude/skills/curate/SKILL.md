@@ -29,20 +29,28 @@ oldest first.
      field, was never read by `/discover`: check that the fetched source is
      the work the entry describes, and note any wrong ID or number.
    - **decline**: a duplicate, a thin hot-take, link-rot, off-mission, or
-     legally fraught. Give a one-line reason. Never drop an item silently;
-     a decline with a reason is a reviewable decision.
+     legally fraught. Give a one-line reason.
+   - **not assessed**: a work the file only names, such as another entry's
+     pairing, since a mention gives nothing to judge. Read its abstract and
+     dispose of it as its own item, or leave it for the next run.
 
    Declining most of a weak file is correct. The goal is a recorded
    disposition for every item, not maximum ingestion.
+
+   If the file calls a theme one of the week's largest and you are declining
+   every paper in it, decide the theme too: ingest its strongest paper, or
+   record `theme declined — <reason>`. Reasons that each fit one paper can
+   drop a topic nobody chose to drop.
 
    Under `agency: standard`, propose the dispositions and wait. Under
    `max`, act, gated by the headroom verdict (`agency.md`).
 
 3. **Record.** Append a `## Curation` section listing each item as
-   `ingested → <citekey>`, `already in graph`, or `declined — <reason>`,
-   and add `curated: <today>` to the frontmatter.
+   `ingested → <citekey>`, `already in graph`, `declined — <reason>` or
+   `not assessed`, and add `curated: <today>` to the frontmatter.
 
-4. **Archive** the file to `raw/_candidates/_done/<same-name>`.
+4. **Archive** the file to `raw/_candidates/_done/<same-name>`, unless an
+   item is still `not assessed`: the next run only reads open files.
 
 5. **Log** `YYYY-MM-DD curate <file> ingested=<k> declined=<j> dup=<d>`
    in `_meta/log.md`, then commit and push by path, once per file, so the
