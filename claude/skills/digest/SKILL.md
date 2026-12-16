@@ -56,9 +56,9 @@ without writing.
      `bash ~/claude-system/claude/lib/agency-verdict.sh --json`.
      On `hold`, stop; `unknown` (checker broken) carries on.
    - Otherwise `/fetch-paper` then `/ingest` the highest-ranked candidates,
-     these plus any older uncurated ones, as many as `agency.md`'s batch
-     scale allows for the current `aggressiveness`. Skip what is already in
-     the graph. Re-check the verdict every couple of items.
+     these plus any older uncurated ones, as many as `agency.md` allows for
+     the current verdict. Skip what is already in the graph. Re-check the
+     verdict as `agency.md` says.
    - Log `YYYY-MM-DD digest-autoingest n=<k> verdict=<v>`.
    - Run `/promote-moc`. It declines by itself when nothing is ripe.
    - Close the candidates file the `/curate` way (a `## Curation` section
