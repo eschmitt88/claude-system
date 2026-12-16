@@ -42,17 +42,22 @@ It returns `verdict` (`go`, `slow`, `hold`) and `aggressiveness` (`high`,
 slow line that rise to 100% twelve hours before the reset (judged more
 cautiously while the newest quota reading is over 6 h old) and
 live CPU/RAM/GPU and disk headroom. `suggested_session_tokens` is the
-advisory budget. `unknown` means the checker is broken: carry on as `go` at
-`normal`. The script has already alerted the owner, who chose this.
+advisory budget. `unknown` means the checker is broken: carry on as `go`.
+The script has already alerted the owner, who chose this.
 
-| aggressiveness | batch |
-|---|---|
-| `high` | about 6 fetch→ingest items per burst; chain `/iterate` cycles |
-| `normal` | about 3; one `/iterate` cycle, re-check between units |
-| `low` | about 2, one at a time |
-| `hold` verdict | start nothing new, even mid-burst. Log why and stop; the next scheduled run resumes |
+The verdict sets the batch scale; skills refer to this list. There is no
+fixed number of items.
 
-This table is the canonical batch scale; skills refer to it.
+- **`go`**: keep working for as long as it stays `go`.
+- **`slow`**: `reasons` says which resource is short. If it is quota, spend
+  less, so that `hold` stays rare: do only what loses value by waiting,
+  cheapest first, and leave the rest for a later run. If it is only busy
+  hardware, carry on with work that doesn't need it. Either way go one unit
+  at a time and ask again before the next.
+- **`hold`**: start nothing new, even mid-burst. Log why and stop; the next
+  scheduled run resumes.
+
+A unit is one paper, one candidate file or one `/iterate` cycle.
 
 What `max` turns on, with the steps owned by each skill: `/digest` ingests
 its top candidates; `/curate` drains the standing backlog (a candidate file
@@ -79,8 +84,8 @@ a sweep commits their half-written state under your message.
 - **`budget.yaml` ceilings are absolute**: `max_tokens`, `max_wall_hours`,
   `max_experiments`, `max_consecutive_no_improvement`, `max_disk_gb`.
   `scripts/chain_budget.py` evaluates them for `/iterate` chains. Nothing
-  meters an ingest or curate burst against them, so there the verdict and
-  the batch scale are the limit.
+  meters an ingest or curate burst against them, so there the verdict is
+  the only limit.
 - **HCE still applies** (`evaluation.md`). `max` never licenses touching
   the holdout.
 - **`hold` is absolute.**

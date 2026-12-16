@@ -407,7 +407,7 @@
       GPU-quiet window) and the tail of the project's <code>NOTES.md</code>.</li>
     <li>A skill that depends on a framework rule reads it first (<code>respects:</code>).
       In an <code>agency: max</code> repo it also asks the coordinator for the
-      <b>GO / SLOW / HOLD</b> verdict and sizes its batch to it.</li>
+      <b>GO / SLOW / HOLD</b> verdict: keep working on go, only what cannot wait on a quota slow, nothing new on hold.</li>
     <li>Before a long GPU or multi-core run, the session asks <code>/jobs</code> for a
       window and launches through the attributed launcher, so the run queues behind
       production jobs and other sessions can see it. <b>/implement</b> spawns the one
