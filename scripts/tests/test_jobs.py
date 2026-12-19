@@ -184,3 +184,19 @@ if __name__ == "__main__":
                 failed += 1
                 print(f"FAIL {name}: {e}")
     sys.exit(1 if failed else 0)
+
+
+def test_profile_live_zero_vram_beats_box_estimate(monkeypatch):
+    """A cgroup/NVML-tracked run that held no GPU memory must not inherit a
+    box-level VRAM delta caused by another job (dota-ops-checkin 2026-12-19)."""
+    base = {"result": "done", "gate_skipped": False, "cpu_seconds": 2, "avg_gpu_util": 0.0, "started_at": "x",
+            "confounded": 0, "peak_rss_gb": 0.1, "est_ram_gb": 0.0}
+    runs = [dict(base, duration_s=8, source="both", peak_vram_gb=0.0, est_vram_gb=0.0, avg_gpu_util=99.0)
+            for _ in range(10)]
+    runs.append(dict(base, duration_s=415, source="both", peak_vram_gb=0.0, est_vram_gb=4.6))
+    runs.append(dict(base, duration_s=9, source="journal", peak_vram_gb=None, est_vram_gb=0.0))
+    monkeypatch.setattr(jobs, "runs_for", lambda unit: runs)
+    monkeypatch.setattr(jobs, "_discount_gate_waits", lambda unit, rs: None)
+    fp = jobs.profile("x.service", annotations={})["footprint"]
+    assert fp["vram_gb"] == 0.0
+    assert fp["gpu_util"] == 0.0 and "gpu" not in fp["klass"]

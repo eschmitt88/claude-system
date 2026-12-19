@@ -836,8 +836,17 @@ def profile(unit: str, annotations: Optional[dict] = None) -> dict:
         # Once live-attributed runs exist, they alone define RAM/VRAM: box-level
         # deltas can be polluted by whatever else touched the GPU that hour.
         base = exact or [r for r in ok if _clean(r)] or ok
-        vram = [(r["peak_vram_gb"] if r["peak_vram_gb"] else r["est_vram_gb"]) for r in base]
-        ram = [(r["peak_rss_gb"] if r["peak_rss_gb"] else r["est_ram_gb"]) for r in base]
+        # A live per-unit reading of 0.0 is a measurement ("this unit held no
+        # GPU memory"), not a gap: only a missing reading falls back to the
+        # box-level estimate. Treating 0.0 as falsy let one box delta (another
+        # job ramping up during a 7-minute run) stamp a 4.6 GB GPU footprint
+        # on a CPU-only hourly check-in (dota-ops-checkin, 2026-12-19).
+        def _mem(r, peak, est):
+            if r.get("source") in ("cgroup", "both") and r.get(peak) is not None:
+                return r[peak]
+            return r[peak] if r.get(peak) else r.get(est)
+        vram = [_mem(r, "peak_vram_gb", "est_vram_gb") for r in base]
+        ram = [_mem(r, "peak_rss_gb", "est_ram_gb") for r in base]
         ram = [x for x in ram if x is not None and x >= 0]
         cores = [r["cpu_seconds"] / r["duration_s"] for r in ok
                  if r["cpu_seconds"] and r["duration_s"] and r["duration_s"] > 30]
@@ -845,7 +854,12 @@ def profile(unit: str, annotations: Optional[dict] = None) -> dict:
             vram_gb=_p90([v for v in vram if v is not None]) or 0.0,
             ram_gb=_p90(ram) or 0.0,
             cores=_median(cores) or 0.0,
-            gpu_util=_median([r["avg_gpu_util"] for r in base if r["avg_gpu_util"] is not None]) or 0.0,
+            # avg_gpu_util is the BOX's utilisation during the run; a live-tracked
+            # run whose unit held no GPU memory cannot have used the GPU, so it
+            # counts as 0 rather than inheriting whatever else was training.
+            gpu_util=_median([0.0 if (r.get("source") in ("cgroup", "both") and r.get("peak_vram_gb") == 0.0)
+                              else r["avg_gpu_util"]
+                              for r in base if r["avg_gpu_util"] is not None]) or 0.0,
             duration_s=_p90(durs) or 0.0,
             duration_med_s=_median(durs) or 0.0,
             n_runs=len(ok), source="history",
