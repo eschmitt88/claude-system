@@ -29,8 +29,9 @@ PROJECTS_DIR = Path(
 # $/MTok: input, output, cache read, cache write 5m, cache write 1h.
 # Matched by longest model-id prefix. Cache writes are 1.25x (5m) / 2x
 # (1h) input; cache reads are 0.1x input except where a model's price
-# list says otherwise (Fable 5.1 and 5.2, Opus 5.5, Sonnet 5.5).
-# Checked 2026-12-15: platform.claude.com/docs/en/about-claude/pricing
+# list says otherwise (Fable 5.1 and 5.2, Opus 5.5 and 5.6,
+# Sonnet 5.5 and 5.6).
+# Checked 2026-12-22: platform.claude.com/docs/en/about-claude/pricing
 # A new point release needs its own row: the prefix match silently falls
 # back to the older model's rates (until 2026-12-15 Fable 5.2 was priced as
 # Fable 5, with cache reads 5x too dear).
@@ -41,11 +42,13 @@ PRICING_PER_MTOK = {
     "claude-mythos-5-1": (10.0, 50.0, 0.25, 12.5, 20.0),
     "claude-fable-5": (10.0, 50.0, 1.00, 12.5, 20.0),
     "claude-mythos-5": (10.0, 50.0, 1.00, 12.5, 20.0),
+    "claude-opus-5-6": (4.0, 20.0, 0.20, 5.0, 8.0),
     "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0, 8.0),
     "claude-opus-5": (5.0, 25.0, 0.50, 6.25, 10.0),
     "claude-opus-4": (5.0, 25.0, 0.50, 6.25, 10.0),
     "claude-opus-4-1": (15.0, 75.0, 1.50, 18.75, 30.0),
     "claude-opus-4-2025": (15.0, 75.0, 1.50, 18.75, 30.0),  # Opus 4.0, dated ids
+    "claude-sonnet-5-6": (2.0, 10.0, 0.10, 2.5, 4.0),
     "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5, 4.0),
     "claude-sonnet-5": (2.0, 10.0, 0.20, 2.5, 4.0),
     "claude-sonnet-4": (3.0, 15.0, 0.30, 3.75, 6.0),

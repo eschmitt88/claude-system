@@ -35,6 +35,8 @@ def test_point_releases_have_their_own_price():
     assert _cost("claude-fable-5-1", **reads) == (0.25, 0)
     assert _cost("claude-fable-5", **reads) == (1.00, 0)
     assert _cost("claude-sonnet-5-5", **reads) == (0.10, 0)
+    assert _cost("claude-opus-5-6", **reads) == (0.20, 0)
+    assert _cost("claude-sonnet-5-6", **reads) == (0.10, 0)
     assert _cost("claude-sonnet-5", **reads) == (0.20, 0)
     assert _cost("claude-opus-4-1-20250805", output_tokens=1_000_000) == (75.0, 0)
     assert _cost("claude-opus-4-8", output_tokens=1_000_000) == (25.0, 0)
