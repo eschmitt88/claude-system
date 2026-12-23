@@ -50,6 +50,35 @@
     ]
   },
   "effortLevel": "high",
+  "modelSettings": {
+    "opus": {
+      "effortLevel": "high"
+    },
+    "sonnet": {
+      "effortLevel": "high"
+    },
+    "haiku": {
+      "effortLevel": "high"
+    },
+    "fable": {
+      "effortLevel": "high"
+    },
+    "claude-opus-5-6": {
+      "effortLevel": "high"
+    },
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "high"
+    },
+    "claude-sonnet-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-haiku-5-5": {
+      "effortLevel": "high"
+    }
+  },
   "tui": "fullscreen",
   "skipDangerousModePermissionPrompt": true,
   "theme": "auto",
