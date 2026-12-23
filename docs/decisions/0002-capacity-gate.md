@@ -68,7 +68,7 @@ process has died (crash, kill, reboot).
 `MemoryMax=` (sized from the ledger), `Nice`/`IOWeight` for batch work,
 `After=` for the two real dependency pairs, and
 `OnFailure=claude-job-failed@%n.service`, a template unit that pushes a
-terse ntfy notice. VRAM has no cgroup control; the lease is the only
+terse ntfy notice with the job's own error line, credentials masked. VRAM has no cgroup control; the lease is the only
 guard there.
 
 **7. Every decision is recorded.** `gate_events` holds pass / wait /
