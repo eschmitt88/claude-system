@@ -183,6 +183,17 @@ def _pending_proposal_files(root: Path) -> list[Path]:
     return [p for p in pdir.iterdir() if p.is_file() and p.suffix == ".md"]
 
 
+def _leftovers(root: Path) -> tuple[int, Optional[float]]:
+    """Paths a session left uncommitted, as recorded by claude/lib/leftovers.py
+    (in the repo's git dir, never tracked): (count, oldest first_seen)."""
+    try:
+        entries = json.loads((root / ".git" / "claude-leftovers.json").read_text()).get("entries") or {}
+    except (OSError, ValueError, AttributeError):
+        return 0, None
+    seen = [e.get("first_seen") for e in entries.values() if isinstance(e, dict) and e.get("first_seen")]
+    return len(entries), (min(seen) if seen else None)
+
+
 def _read_last_digest(root: Path) -> Optional[str]:
     f = root / "_meta" / "last_digest"
     if not f.exists():
@@ -211,7 +222,10 @@ def project_status(name: str) -> dict:
     newest_mtime = max((p.stat().st_mtime for p in cands), default=None)
     pending = _pending_proposal_files(root)
     last_digest = _read_last_digest(root)
+    left_n, left_oldest = _leftovers(root)
     return {
+        "leftovers_count": left_n,
+        "leftovers_age_days": _age_days(left_oldest),
         "name": name,
         "candidates_count": len(cands),
         "candidates_age_days": _age_days(newest_mtime),
@@ -648,6 +662,14 @@ def build_attention_feed(rollup: list[dict]) -> list[dict]:
             out.append({
                 "what": f"{p['pending_proposals']} pending proposal(s) in {n}",
                 "where": "experiments/_proposals/",
+                "url": f"/project/{n}",
+            })
+        if p.get("leftovers_count", 0) > 0:
+            age = p.get("leftovers_age_days")
+            age_str = f", oldest {age:.0f}d" if age is not None else ""
+            out.append({
+                "what": f"{p['leftovers_count']} path(s) left uncommitted by a session in {n}{age_str}",
+                "where": "git status; listed at the next session start",
                 "url": f"/project/{n}",
             })
         last = p.get("last_digest_age_days")

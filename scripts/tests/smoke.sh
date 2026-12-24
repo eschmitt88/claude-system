@@ -188,6 +188,60 @@ printf -- '---\nstatus: running\n---\n' > "$SP/experiments/2026-01-01-a/README.m
 se_run
 check "session-end skips auto-push while an experiment runs"  "! git -C '$SB' show main:_meta/log.md | grep -qx z && grep -q 'auto_push skipped' '$SP/_meta/log.md'"
 
+# ---- leftovers (SessionStart/SessionEnd + claude/lib/leftovers.py) ----------
+# Work a session leaves uncommitted is reported, never touched.
+HOOKS="$HOME/claude-system/claude/hooks"
+LH="$TMP/lohome"; LP="$TMP/loproj"; LB="$TMP/loproj.git"
+mkdir -p "$LH/.claude" "$LP"/{_meta,src,experiments/2026-01-01-x}
+ln -s "$HOME/claude-system/claude/lib" "$LH/.claude/lib"
+git init -q --bare -b main "$LB"; git init -q -b main "$LP"
+lg() { git -C "$LP" -c user.name=t -c user.email=t@example.invalid "$@"; }
+touch "$LP/CLAUDE.md" "$LP/src/a.py" "$LP/src/b.py"; echo log > "$LP/_meta/log.md"; echo n > "$LP/NOTES.md"
+lg add .; lg commit -qm init; lg remote add origin "$LB"; lg push -qu origin main
+lstart() { echo "{\"session_id\":\"$1\",\"cwd\":\"$LP\"}" | HOME="$LH" bash "$HOOKS/session-start.sh" 2>/dev/null; }
+lend()   { echo "{\"session_id\":\"$1\",\"cwd\":\"$LP\"}" | HOME="$LH" bash "$HOOKS/session-end.sh" >/dev/null 2>&1; }
+ljour()  { tail -1 "$LP/journal/$(date +%Y-%m-%d).md"; }
+lstate() { cat "$LP/.git/claude-leftovers.json" 2>/dev/null; }
+lwork()  { lg status --porcelain | grep -vE ' (journal/|_meta/|NOTES.md)' | sort; }
+echo older > "$LP/older.txt"                                  # dirty before the session: not its leftovers
+lstart S1 >/dev/null
+echo x >> "$LP/src/a.py"; echo y >> "$LP/src/b.py"; lg add src/b.py; echo z > "$LP/stray.txt"
+BEFORE="$(lwork)"; IDX="$(lg diff --cached --name-only)"
+lend S1
+check "leftovers: dirty tree is noted once, with a count"      "ljour | grep -q 'session=S1 left_uncommitted=3 '"
+check "leftovers: work older than the session is not blamed"   "! lstate | grep -q older.txt && lstate | grep -q stray.txt"
+check "leftovers: hook stages, commits and removes nothing"    "[ \"\$(lwork)\" = \"\$BEFORE\" ] && [ \"\$(lg diff --cached --name-only)\" = \"\$IDX\" ] && [ -f '$LP/stray.txt' ]"
+check "leftovers: journal names no files"                      "! ljour | grep -qE 'stray|a\\.py'"
+OUT="$(lstart S2)"
+check "leftovers: next session start lists them, says what to do" "echo \"\$OUT\" | grep -q 'stray.txt' && echo \"\$OUT\" | grep -q 'Commit what belongs'"
+check "leftovers: shown once, not at every start"              "! lstart S3 | grep -q 'Left uncommitted'"
+lend S2
+check "leftovers: unchanged leftovers are not noted again"     "ljour | grep -qx -- '- [0-9:]* session_end session=S2'"
+"$PY" - "$LP/.git/claude-leftovers.json" <<'PYEOF'
+import json, sys, time
+p = sys.argv[1]; s = json.load(open(p)); s["noted_at"] = s["reminded_at"] = time.time() - 8 * 86400; json.dump(s, open(p, "w"))
+PYEOF
+lend S4
+check "leftovers: a weekly reminder while they stay"           "ljour | grep -q 'session=S4 still_uncommitted=3'"
+lg commit -qm "a and b" -- src/a.py src/b.py; rm "$LP/stray.txt"
+lstart S5 >/dev/null; lend S5
+check "leftovers: cleared once committed or removed"           "[ ! -e '$LP/.git/claude-leftovers.json' ] && ljour | grep -qx -- '- [0-9:]* session_end session=S5'"
+lstart S6 >/dev/null; lend S6
+check "leftovers: clean tree stays silent"                     "ljour | grep -qx -- '- [0-9:]* session_end session=S6' && ! lstart S7 | grep -q 'Left uncommitted'"
+lend S7
+printf -- '---\nstatus: running\n---\n' > "$LP/experiments/2026-01-01-x/README.md"
+lstart S8 >/dev/null; echo w > "$LP/wip.txt"; lend S8
+check "leftovers: silent while an experiment is mid-run"       "ljour | grep -qx -- '- [0-9:]* session_end session=S8' && [ ! -e '$LP/.git/claude-leftovers.json' ]"
+rm "$LP/experiments/2026-01-01-x/README.md" "$LP/wip.txt"
+lstart S9 >/dev/null; echo v > "$LP/other.txt"
+( cd "$LP" && exec -a claude sleep 30 ) & OTHER=$!; sleep 0.3
+lend S9; kill $OTHER 2>/dev/null || true; wait $OTHER 2>/dev/null || true
+check "leftovers: quiet while another session works here"      "ljour | grep -qx -- '- [0-9:]* session_end session=S9'"
+rm "$LP/other.txt"; lstart S10 >/dev/null
+printf '#!/bin/sh\nsleep 30\n' > "$TMP/slowgit"; chmod +x "$TMP/slowgit"; echo u > "$LP/slow.txt"
+T0=$(date +%s); echo "{\"session_id\":\"S10\",\"cwd\":\"$LP\"}" | LEFTOVERS_GIT="$TMP/slowgit" HOME="$LH" bash "$HOOKS/session-end.sh" >/dev/null 2>&1; RC=$?; T1=$(date +%s)
+check "leftovers: a hung git can't fail or stall the session"  "[ $RC -eq 0 ] && [ \$((T1 - T0)) -lt 20 ] && ljour | grep -q 'session=S10'"
+
 # ---- claude_chain failure alerts ---------------------------------------------
 # Fake `claude` and `curl` on PATH: no model call, no real push.
 CB="$TMP/chainbin"; CS="$TMP/chainstate"; mkdir -p "$CB" "$CS" "$TMP/chainproj"

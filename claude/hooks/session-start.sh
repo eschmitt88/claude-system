@@ -16,6 +16,7 @@ set -euo pipefail
 
 payload="$(cat || true)"
 cwd="$(printf '%s' "$payload" | jq -r '.cwd // empty' 2>/dev/null || true)"
+session_id="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null || true)"
 cwd="${cwd:-$PWD}"
 
 JOBS_CLI="$HOME/claude-system/coordinator/.venv/bin/claude-coordinator-jobs"
@@ -40,6 +41,14 @@ while [ "$dir" != "/" ] && [ -n "$dir" ]; do
 done
 
 [ -z "$root" ] && exit 0
+
+# Snapshot what is already uncommitted, so SessionEnd can tell this
+# session's leftovers from older ones; list any an earlier session left.
+if [ -e "$root/.git" ]; then
+  left="$(timeout 5 python3 "$HOME/.claude/lib/leftovers.py" start "$root" "${session_id:-}" 2>/dev/null || true)"
+  [ -n "$left" ] && printf '%s\n' "$left"
+fi
+
 [ -f "$root/NOTES.md" ] || exit 0
 
 echo "# Tail of NOTES.md for $(basename "$root")"

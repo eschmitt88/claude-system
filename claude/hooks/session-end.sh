@@ -13,6 +13,7 @@ set -euo pipefail
 payload="$(timeout 2 cat || true)"
 cwd="$(printf '%s' "$payload" | jq -r '.cwd // empty' 2>/dev/null || true)"
 session_id="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null || true)"
+transcript="$(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null || true)"
 cwd="${cwd:-$PWD}"
 
 dir="$cwd"
@@ -46,7 +47,42 @@ date: $date_local
 EOF
 fi
 
-printf -- '- %s session_end session=%s\n' "$time_local" "${session_id:-unknown}" >> "$file"
+# Auto-push opt-in, read once: the leftovers note and the push below use it.
+# Two schemas: legacy project.yaml `auto_push: true`, current budget.yaml
+# `git.auto_push: true`.
+auto_push=""
+if [ -f "$root/project.yaml" ]; then
+  auto_push="$(grep -E '^auto_push:[[:space:]]*true' "$root/project.yaml" 2>/dev/null || true)"
+fi
+if [ -z "$auto_push" ] && [ -f "$root/budget.yaml" ]; then
+  auto_push="$(python3 -c '
+import sys, yaml
+try:
+    with open(sys.argv[1]) as f:
+        cfg = yaml.safe_load(f) or {}
+    if cfg.get("git", {}).get("auto_push") is True:
+        print("yes")
+except Exception:
+    pass
+' "$root/budget.yaml" 2>/dev/null || true)"
+fi
+
+# Work this session left uncommitted: reported on the journal line (counts
+# only, since journals can be public) and listed at the next session start.
+# Never staged, committed or removed. See claude/lib/leftovers.py.
+left=""
+if [ -e "$root/.git" ]; then
+  left="$(timeout 10 python3 "$HOME/.claude/lib/leftovers.py" end "$root" "${session_id:-}" \
+          ${auto_push:+--auto-push} ${transcript:+--transcript "$transcript"} 2>/dev/null || true)"
+  if [ -n "$left" ]; then   # the machine-private redaction claude_chain uses
+    rs="${CLAUDE_REDACT_SED:-$HOME/.config/claude-redact.sed}"
+    if [ -r "$rs" ]; then left="$(printf '%s' "$left" | sed -E -e "s#${HOME}#~#g" -f "$rs")"
+    else left="$(printf '%s' "$left" | sed -e "s#${HOME}#~#g")"; fi
+    left=" $left"
+  fi
+fi
+
+printf -- '- %s session_end session=%s%s\n' "$time_local" "${session_id:-unknown}" "$left" >> "$file"
 
 # NOTE: no session_end line in _meta/log.md. The journal line above is the
 # session marker; a tracked-file append at SessionEnd lands after the last
@@ -99,33 +135,14 @@ if [ -d "$root/.git" ]; then
   fi
 fi
 
-# Optional auto-push to the project's git remote. Opt-in only. Commits
+# Optional auto-push to the project's git remote (opt-in, read above). Commits
 # _meta/ and NOTES.md, the session records, and pushes; never the rest of
 # the tree. Scheduled jobs and other sessions leave these repos dirty, and
 # a full sweep would commit their half-written state. Anything else
 # uncommitted stays as it is for the session that owns it.
-# Two opt-in schemas supported:
-#   1. Legacy: project.yaml at project root with `auto_push: true` at top level.
-#   2. Current: budget.yaml at project root with `git.auto_push: true` (nested).
 # Skipped when any experiment is still `status: running` — mid-run state
 # is rarely worth pushing.
 if [ -d "$root/.git" ]; then
-  auto_push=""
-  if [ -f "$root/project.yaml" ]; then
-    auto_push="$(grep -E '^auto_push:[[:space:]]*true' "$root/project.yaml" 2>/dev/null || true)"
-  fi
-  if [ -z "$auto_push" ] && [ -f "$root/budget.yaml" ]; then
-    auto_push="$(python3 -c '
-import sys, yaml
-try:
-    with open(sys.argv[1]) as f:
-        cfg = yaml.safe_load(f) or {}
-    if cfg.get("git", {}).get("auto_push") is True:
-        print("yes")
-except Exception:
-    pass
-' "$root/budget.yaml" 2>/dev/null || true)"
-  fi
   if [ -n "$auto_push" ]; then
     # Skip if any experiment README has status: running in its frontmatter.
     running=""

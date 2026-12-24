@@ -170,7 +170,7 @@
       <tr><td class="mono">claude/rules/</td><td>Framework rules: <code>evaluation.md</code> (HCE discipline) and <code>agency.md</code> (autonomy levels). Not loaded globally; skills that list one under <code>respects:</code> read it first.</td></tr>
       <tr><td class="mono">claude/skills/</td><td>Global slash-command skills (knowledge base, hygiene, ops), one <code>SKILL.md</code> contract each.</td></tr>
       <tr><td class="mono">claude/skills-experiment/</td><td>The experiment skills. Not global: linked into a project that runs experiments.</td></tr>
-      <tr><td class="mono">claude/lib/</td><td>Secret-free shell helpers sourced by the untracked cron wrappers.</td></tr>
+      <tr><td class="mono">claude/lib/</td><td>Secret-free helpers: shell sourced by the untracked cron wrappers, and <code>leftovers.py</code>, which the session hooks use to report uncommitted work.</td></tr>
       <tr><td class="mono">claude/hooks/</td><td>Shell hooks wired to harness events, plus the status line.</td></tr>
       <tr><td class="mono">claude/templates/project/</td><td>The instance scaffold copied by <code>/new-project</code>.</td></tr>
       <tr><td class="mono">coordinator/</td><td>Python package: <code>state.db</code> schema, hardware poller, job ledger and capacity gate, quota anchor and calibration, agency verdict, CLIs.</td></tr>
@@ -267,11 +267,11 @@
   <table>
     <thead><tr><th>event</th><th class="mono">script</th><th>what it does</th></tr></thead>
     <tbody>
-      <tr><td>SessionStart</td><td class="mono">session-start.sh</td><td>Primes the session (context/state at startup).</td></tr>
+      <tr><td>SessionStart</td><td class="mono">session-start.sh</td><td>Prints the box schedule and the tail of <code>NOTES.md</code>, lists work an earlier session left uncommitted, and snapshots the tree so SessionEnd can tell this session's leftovers from older ones.</td></tr>
       <tr><td>PreCompact</td><td class="mono">pre-compact.sh</td><td>Preserves load-bearing context before the harness compacts the window.</td></tr>
       <tr><td>Stop</td><td class="mono">token_logger.sh</td><td>Records each turn's token spend (deduped per response, subagents included) to <code>state.db</code> and the project's token log.</td></tr>
       <tr><td>statusLine</td><td class="mono">statusline.sh</td><td>Renders the status line and records Anthropic's reported quota % (terminal sessions only; the hourly <code>claude-usage-reading.timer</code> covers the rest).</td></tr>
-      <tr><td>SessionEnd</td><td class="mono">session-end.sh</td><td>Writes the daily journal and commits + pushes it (scoped to <code>journal/</code>) in every git repo, backstops <code>/wrap</code>, and (opt-in via <code>budget.yaml git.auto_push</code>) commits <code>_meta/</code> and <code>NOTES.md</code> and pushes, retrying leftover unpushed commits. Other uncommitted work stays where it is.</td></tr>
+      <tr><td>SessionEnd</td><td class="mono">session-end.sh</td><td>Writes the daily journal and commits + pushes it (scoped to <code>journal/</code>) in every git repo, backstops <code>/wrap</code>, and (opt-in via <code>budget.yaml git.auto_push</code>) commits <code>_meta/</code> and <code>NOTES.md</code> and pushes, retrying leftover unpushed commits. Other work the session left uncommitted is never touched: it is counted on the journal line, listed at the next session start and on the dashboard.</td></tr>
     </tbody>
   </table>
 </section>
