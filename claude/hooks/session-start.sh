@@ -10,6 +10,9 @@
 # spend compute knows what it will collide with without asking. Pure sqlite
 # reads via the job ledger; skipped silently if the coordinator is absent.
 #
+# After a stop without a shutdown, says so until the project is acknowledged or
+# a week has passed (claude/lib/interrupted.py; report-only).
+#
 # NOTES.md tail is a no-op if cwd is not a research project (no CLAUDE.md +
 # _meta/ ancestor).
 set -euo pipefail
@@ -28,6 +31,8 @@ if [ -x "$JOBS_CLI" ]; then
     echo
   fi
 fi
+
+timeout 3 python3 "$HOME/.claude/lib/interrupted.py" notice "$cwd" 2>/dev/null || true
 
 # Walk up to find the project root (nearest dir with both CLAUDE.md and _meta/).
 dir="$cwd"

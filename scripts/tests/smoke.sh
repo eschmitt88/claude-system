@@ -242,6 +242,45 @@ printf '#!/bin/sh\nsleep 30\n' > "$TMP/slowgit"; chmod +x "$TMP/slowgit"; echo u
 T0=$(date +%s); echo "{\"session_id\":\"S10\",\"cwd\":\"$LP\"}" | LEFTOVERS_GIT="$TMP/slowgit" HOME="$LH" bash "$HOOKS/session-end.sh" >/dev/null 2>&1; RC=$?; T1=$(date +%s)
 check "leftovers: a hung git can't fail or stall the session"  "[ $RC -eq 0 ] && [ \$((T1 - T0)) -lt 20 ] && ljour | grep -q 'session=S10'"
 
+# ---- interrupted work (SessionStart + claude/lib/interrupted.py) --------------
+# After an unclean stop: a report and a short notice. Nothing is ever changed.
+IH="$TMP/ihome"; IS="$IH/.claude/state/blackbox"; IP="$TMP/iproj"
+mkdir -p "$IH/.claude" "$IS" "$IP/a/run" "$IP/b" "$IP/notes"; ln -s "$HOME/claude-system/claude/lib" "$IH/.claude/lib"
+for r in a b; do git -C "$IP/$r" init -q; git -C "$IP/$r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x; done
+git -C "$IP/a" worktree add -q "$IP/a/.worktrees/w" 2>/dev/null
+istart() { echo "{\"session_id\":\"I\",\"cwd\":\"$1\"}" | HOME="$IH" bash "$HOOKS/session-start.sh" 2>/dev/null; }
+iwork()  { HOME="$IH" python3 "$HOME/claude-system/claude/lib/interrupted.py" "$@"; }
+itree()  { find "$IP" -printf '%p %s %T@\n' | sort | sha1sum; }
+check "interrupted: silent with no record"                     "! istart '$IP/a' | grep -q 'without a shutdown'"
+NOW=$(date +%s); DOWN=$((NOW - 7200))
+: > "$IP/a/run/ckpt_2.pt"; echo good > "$IP/a/run/ckpt_1.pt"; { echo '{"id":1}'; head -c 700 /dev/zero; } > "$IP/notes/rows.jsonl"
+: > "$IP/a/run/x.lock"; : > "$IP/b/old_empty.pt"; touch "$IP/a/.git/index.lock" "$IP/b/.git/old.lock"
+touch -d "@$((DOWN - 9 * 86400))" "$IP/b/.git/old.lock"; touch -d "@$((DOWN - 20))" "$IP/a/run/"* "$IP/notes/rows.jsonl" "$IP/a/.git/index.lock"; touch -d "@$((DOWN - 90000))" "$IP/b/old_empty.pt"
+printf '{"down":%s,"up":%s,"running":["job-x"],"last":{"jobs":{"job-x":"%s"}}}' "$DOWN" "$((DOWN + 60))" "$IP/a/run" > "$IS/outage.json"
+BEFORE="$(itree)"; iwork scan "$IP" >/dev/null
+check "interrupted: scan finds the job, empty checkpoint, zero tail and lock" "python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not ([j[\"unit\"] for j in r[\"jobs\"]]==[\"job-x\"] and sorted(f[\"path\"].split(\"/\")[-1] for f in r[\"files\"])==[\"ckpt_2.pt\",\"rows.jsonl\"] and len(r[\"locks\"])==1))' '$IS/interrupted.json'"
+check "interrupted: scan changes nothing in the projects"      "[ \"\$(itree)\" = '$BEFORE' ]"
+check "interrupted: the readable report names them"            "grep -q ckpt_2.pt '$IS/interrupted.md' && grep -q job-x '$IS/interrupted.md' && grep -q index.lock '$IS/interrupted.md'"
+OUT="$(istart "$IP/a/run")"
+check "interrupted: the owning project hears what was cut short" "echo \"\$OUT\" | grep -q 'job-x was running' && echo \"\$OUT\" | grep -q 'ckpt_2.pt: empty' && echo \"\$OUT\" | grep -q 'outside any repository'"
+check "interrupted: so does a session in its worktree"         "istart '$IP/a/.worktrees/w' | grep -q 'job-x was running'"
+OUT="$(istart "$IP/b")"
+check "interrupted: another project gets the short form"       "echo \"\$OUT\" | grep -q 'Nothing was found cut short' && ! echo \"\$OUT\" | grep -q ckpt_2"
+check "interrupted: one line outside any project"              "[ \"\$(istart '$IP/notes' | grep -c 'without a shutdown')\" = 1 ] && ! istart '$IP/notes' | grep -q 'interrupted.py'"
+( cd "$IP/a/.worktrees/w" && iwork ack >/dev/null )
+check "interrupted: ack silences that project only"            "! istart '$IP/a' | grep -q 'without a shutdown' && istart '$IP/b' | grep -q 'without a shutdown'"
+sed -i "s/\"up\": [0-9]*/\"up\": $((DOWN + 61))/" "$IS/interrupted.json"
+check "interrupted: an ack does not carry over to a later stop" "istart '$IP/a' | grep -q 'without a shutdown'"
+( cd "$IP" && iwork ack --all >/dev/null )
+check "interrupted: ack --all silences every project"          "! istart '$IP/a' | grep -q 'without a shutdown' && ! istart '$IP/notes' | grep -q 'without a shutdown'"
+rm "$IS/interrupted-ack.json"; sed -i "s/\"up\": [0-9]*/\"up\": $((NOW - 8 * 86400))/" "$IS/interrupted.json"
+check "interrupted: expires after a week"                      "! istart '$IP/a' | grep -q 'without a shutdown'"
+IBAD=0; for bad in '' '{"up":' '[]' '{"up":"x","down":1}' "{\"up\":$NOW,\"down\":$NOW,\"jobs\":7,\"files\":[1]}"; do
+  printf '%s' "$bad" > "$IS/interrupted.json"
+  echo "{\"cwd\":\"$IP/a\"}" | HOME="$IH" bash "$HOOKS/session-start.sh" >/dev/null 2>&1 || IBAD=1
+done
+check "interrupted: a malformed record never fails the hook"   "[ $IBAD = 0 ]"
+
 # ---- claude_chain failure alerts ---------------------------------------------
 # Fake `claude` and `curl` on PATH: no model call, no real push.
 CB="$TMP/chainbin"; CS="$TMP/chainstate"; mkdir -p "$CB" "$CS" "$TMP/chainproj"

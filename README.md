@@ -16,7 +16,7 @@ framework-level tour of every part and how they connect (source:
 | `claude/rules/` | Framework rules (`evaluation.md` = HCE discipline, `agency.md` = autonomy levels). Not loaded globally: skills that list one under `respects:` Read it first. |
 | `claude/skills/` | Global slash-command skills — the knowledge-base group (`/discover`, `/ingest`, `/curate`, `/lint`, `/headroom`, `/jobs`, …), loaded in every project. |
 | `claude/skills-experiment/` | The experiment group (`/experiment`, `/new-experiment`, `/derive-experiment`) — **not** global; linked per-project via `<project>/.claude/skills` (see "Growing a lit repo" below). |
-| `claude/hooks/` | Lifecycle hooks: `SessionStart` (box schedule + NOTES tail), `PreCompact`, `Stop` (token logger), `SessionEnd` (journal, auto-push), and the status line. |
+| `claude/hooks/` | Lifecycle hooks: `SessionStart` (box schedule, work a hard stop cut short, NOTES tail), `PreCompact`, `Stop` (token logger), `SessionEnd` (journal, auto-push), and the status line. |
 | `claude/templates/` | Project and note templates copied by `/new-project` / `/ingest`. |
 | `coordinator/` | Python package. `state.db` schema + writers, hardware poller, **job ledger** (schedule-aware headroom: inventory of timer/cron jobs, learned GPU/RAM/CPU footprints, forecast, window search, attributed launcher) and its **capacity gate** (systemd drop-ins that make heavy jobs wait for room; see `docs/decisions/0002`), agency verdict. |
 | `registry/` | Service & port registry template (`services.example.yaml` → copy to untracked `services.yaml`); optional job annotations (`jobs.example.yaml` → `~/.claude/jobs.yaml`). |

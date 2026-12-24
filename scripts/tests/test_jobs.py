@@ -186,6 +186,27 @@ if __name__ == "__main__":
     sys.exit(1 if failed else 0)
 
 
+def test_run_cut_off_by_a_crash_is_not_done(monkeypatch, tmp_path):
+    """A job the machine went down under was closed as `done`, finished at the next boot
+    (three runs, 2026-12-24). It is `interrupted`, and ended when last seen."""
+    from coordinator import db
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "s.db")
+    db.init_schema()
+    boot = datetime(2026, 12, 24, 19, 51, tzinfo=UTC)
+    monkeypatch.setattr(jobs, "_boot_time", lambda: boot)
+    monkeypatch.setattr(jobs, "_active_tracked", lambda *a: {})
+    monkeypatch.setattr(jobs, "_systemctl_show", lambda *a, **k: {})
+    with db.connect() as c:
+        for unit, seen in (("before.service", "2026-12-24T18:15:12Z"), ("after.service", "2026-12-24T20:00:00Z")):
+            c.execute("INSERT INTO job_runs(unit, scope, invocation_id, started_at, result, updated_at) "
+                      "VALUES (?, 'user', ?, '2026-12-24T16:15:12Z', 'running', ?)", (unit, unit, seen))
+    jobs.sample_running({})
+    with db.connect() as c:
+        got = {r["unit"]: (r["result"], r["finished_at"], r["duration_s"]) for r in c.execute("SELECT * FROM job_runs")}
+    assert got["before.service"] == ("interrupted", "2026-12-24T18:15:12Z", 7200.0)
+    assert got["after.service"][0] == "done"
+
+
 def test_profile_live_zero_vram_beats_box_estimate(monkeypatch):
     """A cgroup/NVML-tracked run that held no GPU memory must not inherit a
     box-level VRAM delta caused by another job (dota-ops-checkin 2026-12-19)."""

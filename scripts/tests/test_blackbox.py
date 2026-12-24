@@ -73,16 +73,22 @@ def test_hard_stop_pages_once_and_a_reboot_does_not():
     real, sent = bb._journal, []
     up = bb.psutil.boot_time()
     bb._running_at = lambda t: ["train-x"]
+    scans, popen = [], bb.subprocess.Popen
+    bb.subprocess.Popen = lambda *a, **k: scans.append(a[0])
+    bb.append({"t": up - 5765, "jobs": {"train-y": "/w"}}, up - 5765)
     send = lambda t, b, p="high": (sent.append(b), True)[1]
     for tail in ("Reached target reboot.target - System Reboot.\nShutting down.\n", ""):
         (bb.STATE / "boot.json").unlink(missing_ok=True)
         bb._journal = journal(tail, up - 3600)
-        assert bb.boot_check(send) and sent == []
+        assert bb.boot_check(send) and sent == [] and scans == []
     (bb.STATE / "boot.json").unlink()
     bb._journal = journal("Finished some.service - Shutting down is not what this line says.\n", up - 5760)
     assert not bb.boot_check(lambda *a: False)          # undelivered: try again
     assert bb.boot_check(send) and bb.boot_check(send) and len(sent) == 1
+    bb.subprocess.Popen = popen
     assert "down 96 min" in sent[0] and "train-x" in sent[0] and "test reason" in sent[0]
+    assert "train-y" in sent[0]                         # known only from the fsynced sample
+    assert len(scans) == 1 and scans[0][-1] == "scan" and Path(scans[0][-2]).exists()   # one report, though the page was retried
     bb._journal = real
 
 

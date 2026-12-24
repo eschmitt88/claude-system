@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS job_runs (
     started_at      TEXT NOT NULL,
     finished_at     TEXT,
     duration_s      REAL,
-    result          TEXT NOT NULL DEFAULT 'running',  -- running|done|failed
+    result          TEXT NOT NULL DEFAULT 'running',  -- running|done|failed|interrupted
     cpu_seconds     REAL,             -- cgroup / journal CPU time
     peak_rss_gb     REAL,             -- cgroup memory.peak (exact, per unit)
     peak_vram_gb    REAL,             -- NVML per-process, attributed by cgroup

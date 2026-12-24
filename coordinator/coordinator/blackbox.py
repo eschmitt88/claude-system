@@ -6,7 +6,8 @@
   appended to ~/.claude/state/blackbox/YYYY-MM-DD.jsonl and fsynced, so the last line before a
   power cut is at most ~10 s old. 14 days are kept.
 - once per boot: if the previous boot did not end in an orderly shutdown, one page saying when it
-  went down, for how long, and what was running.
+  went down, for how long, and what was running; and a report of the work it cut short
+  (claude/lib/interrupted.py, decision 0005), which sessions are shown until it is cleared.
 - when DNS or the internet stays broken for a minute: one page, and one on recovery. It alerts
   only; restarting the resolver needs root.
 - if HEARTBEAT_URL is set in ~/.claude/.env: a ping a minute to an outside monitor, which raises
@@ -43,6 +44,7 @@ BAD_S = 60                  # broken this long before anyone is paged
 OUTAGE_SHOWN_DAYS = 7       # dashboard
 INTERNET_PROBE = ("1.1.1.1", 443)
 SHORT_LIVED = "api.github.com"      # published with a 60 s lifetime
+INTERRUPTED = Path(__file__).resolve().parents[2] / "claude" / "lib" / "interrupted.py"
 DOH = "https://1.1.1.2/dns-query"   # finds the notification server when our own DNS is the fault
 ORDERLY = re.compile(r"^(Shutting down\.|Reached target (reboot|poweroff|halt|kexec)\.target)")
 
@@ -255,14 +257,34 @@ def _journal(*args: str) -> str:
         return ""
 
 
-def _running_at(t: float) -> list[str]:
+def _units(sql: str, *args: str) -> list[str]:
     try:
-        with sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True) as c:
-            rows = c.execute("SELECT DISTINCT unit FROM job_samples WHERE timestamp BETWEEN ? AND ?",
-                             (_iso(t - 90), _iso(t + 5))).fetchall()
-        return sorted(r[0].removesuffix(".service") for r in rows)
+        with sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=2) as c:
+            return sorted(r[0].removesuffix(".service") for r in c.execute(sql, args))
     except sqlite3.Error:
         return []
+
+
+_cwd: dict[str, str] = {}
+
+
+def _running_now() -> dict[str, str]:
+    """{unit: working directory}. Asked of systemd once per unit: after a crash it no longer knows."""
+    now = _units("SELECT DISTINCT unit FROM job_runs WHERE result = 'running'")
+    for u in now:
+        if u not in _cwd:
+            try:
+                _cwd[u] = subprocess.run(["systemctl", "--user", "show", u + ".service", "-p", "WorkingDirectory", "--value"],
+                                         capture_output=True, text=True, timeout=5).stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                _cwd[u] = ""
+    for u in set(_cwd) - set(now):
+        del _cwd[u]
+    return dict(_cwd)
+
+
+def _running_at(t: float) -> list[str]:
+    return _units("SELECT DISTINCT unit FROM job_samples WHERE timestamp BETWEEN ? AND ?", _iso(t - 90), _iso(t + 5))
 
 
 def previous_outage() -> dict | None:
@@ -279,8 +301,10 @@ def previous_outage() -> dict | None:
     if last and down < last["t"]:
         down = last["t"]
     m = re.search(r"Previous system reset reason \[\w+\]: (.*)", _journal("-k", "-b", "0", "-o", "cat"))
-    return {"down": down, "up": up, "running": _running_at(down), "reason": m[1] if m else None,
-            "last": last if last and down - last["t"] < 300 else None}
+    last = last if last and down - last["t"] < 300 else None
+    # The fsynced sample as well as the ledger, whose own last rows may not have reached the disk.
+    running = sorted(set(_running_at(down)) | set((last or {}).get("jobs") or []))
+    return {"down": down, "up": up, "running": running, "reason": m[1] if m else None, "last": last}
 
 
 def outage_text(o: dict) -> str:
@@ -295,14 +319,30 @@ def outage_text(o: dict) -> str:
     return s
 
 
+_reporting = False
+
+
+def _report_interrupted() -> None:
+    """Started, not awaited: it walks the project tree, and the recorder must keep recording."""
+    global _reporting
+    if _reporting or _read("interrupted.json").get("down") == _read("outage.json").get("down"):
+        return
+    _reporting = True
+    subprocess.Popen(["nice", "-n", "19", "python3", str(INTERRUPTED), "scan"], start_new_session=True)
+
+
 def boot_check(send=notify) -> bool:
     """Page once per unclean stop. True when there is nothing left to do for this boot."""
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-    if _read("boot.json").get("boot") == boot:
+    seen = _read("boot.json")
+    if seen.get("boot") == boot:
+        if seen.get("unclean"):
+            _report_interrupted()       # again only if an earlier one was cut off itself
         return True
     o = previous_outage()
     if o:
         _write("outage.json", o)
+        _report_interrupted()
         if not send(f"{socket.gethostname().split('.')[0]} went down hard", outage_text(o)):
             return False
     _write("boot.json", {"boot": boot, "unclean": bool(o)})
@@ -361,7 +401,7 @@ def run() -> None:
     while True:
         now = time.time()
         rec: dict = {"t": round(now, 1), "at": _iso(now)}
-        for part in (sample, lambda: probe_net(dns_server())):
+        for part in (sample, lambda: {"jobs": _running_now()}, lambda: probe_net(dns_server())):
             try:
                 rec.update(part())
             except Exception as e:          # a sensor or driver fault must not stop the recorder

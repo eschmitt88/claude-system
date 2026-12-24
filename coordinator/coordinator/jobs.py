@@ -561,9 +561,16 @@ def sample_running(hw: Optional[dict] = None) -> list[dict]:
     # Finalize runs the cgroup path saw earlier that are no longer active.
     with connect() as c:
         stale = [dict(r) for r in c.execute(
-            "SELECT id, unit, scope, invocation_id, started_at FROM job_runs WHERE result = 'running'")]
+            "SELECT id, unit, scope, invocation_id, started_at, updated_at FROM job_runs WHERE result = 'running'")]
+    booted = _boot_time()
     for r in stale:
         if r["invocation_id"] in live_inv_ids:
+            continue
+        seen = _parse_iso(r["updated_at"])
+        if seen and seen < booted:
+            # Still running when last seen, before this boot: the machine went down under it. That is
+            # not a finish, and it ended when it was last seen, not now.
+            _finalize_run(r["id"], seen, "interrupted")
             continue
         props = _systemctl_show([r["unit"]], ["Id", "InvocationID", "Result", "ActiveState"], r["scope"] == "user")
         p = props.get(r["unit"], {})
@@ -576,6 +583,11 @@ def sample_running(hw: Optional[dict] = None) -> list[dict]:
     _expire_gate_rows()
     _enrich_from_hardware(limit=20)
     return running
+
+
+def _boot_time() -> datetime:
+    import psutil
+    return datetime.fromtimestamp(psutil.boot_time(), timezone.utc)
 
 
 def _finalize_run(run_id: int, finished: datetime, result: str) -> None:
