@@ -110,6 +110,7 @@ optional and falls back to the default below. Edit, then re-run
 | `DISK_MONITOR_PATH` | `~/projects` (else `~`) | Volume sampled for free disk in `/headroom` + dashboard — point at your data drive. |
 | `CLAUDE_DASHBOARD_BIND` | `0.0.0.0:8080` | Dashboard `host:port`. Use `127.0.0.1:8080` for localhost-only. |
 | `NTFY_TOPIC` | — | [ntfy.sh](https://ntfy.sh/) topic for notifications. |
+| `HEARTBEAT_URL` | — | Dead-man's-switch URL `claude-blackbox` pings every minute, so an outside monitor notices when the box or its DNS is down. |
 | `QUOTA_WEEKLY_COST_LIMIT_USD` | see `ccusage.py` | Calibrated weekly plan ceiling (USD) for `/headroom` + dashboard %. |
 | `QUOTA_WEEKLY_TOKEN_LIMIT` / `QUOTA_5H_TOKEN_LIMIT` | see `ccusage.py` | Token fallbacks for the weekly / 5h windows. |
 | `QUOTA_WEEKLY_RESET_HOUR` / `QUOTA_WEEKLY_RESET_WEEKDAY` | `17` / `0` (Mon) | Weekly quota reset boundary as shown on claude.ai. |

@@ -114,7 +114,7 @@
   <div class="kpi">
     <div><b id="kpi-skills">16</b><small>skills</small></div>
     <div><b id="kpi-hooks">5</b><small>hooks</small></div>
-    <div><b id="kpi-clis">8</b><small>coordinator CLIs</small></div>
+    <div><b id="kpi-clis">9</b><small>coordinator CLIs</small></div>
     <div><b>1</b><small>sqlite state.db</small></div>
   </div>
 </header>
@@ -366,6 +366,7 @@
       <tr><td class="mono">claude-coordinator-calibrate</td><td>poller</td><td>refits plan ceilings from logged quota readings</td></tr>
       <tr><td class="mono">claude-coordinator-usage</td><td>systemd, hourly</td><td>records Anthropic's reported quota %; fails its unit once readings are stale</td></tr>
       <tr><td class="mono">claude-coordinator-shadow</td><td>by hand</td><td>scores the shadow quota estimators against the readings</td></tr>
+      <tr><td class="mono">claude-coordinator-blackbox</td><td><code>claude-blackbox.service</code></td><td>fsynced samples and DNS probe; <code>outage</code> prints the last unclean stop</td></tr>
       <tr><td class="mono">claude-coordinator-poll</td><td>systemd</td><td>one hardware sample → state.db</td></tr>
       <tr><td class="mono">claude-coordinator-init</td><td>install</td><td>create the schema</td></tr>
     </tbody>
@@ -437,6 +438,7 @@ cd ~/claude-system &amp;&amp; ./install.sh        # idempotent: symlinks + syste
     <thead><tr><th class="mono">systemd user unit</th><th>role</th></tr></thead>
     <tbody>
       <tr><td class="mono">claude-hw-poller.service / .timer</td><td>Samples hardware into <code>state.db</code> every 30s.</td></tr>
+      <tr><td class="mono">claude-blackbox.service</td><td>Fsynced sample every 10s (temperatures, pressure, DNS and internet probes) that survives a power cut; one page after an unclean stop and when DNS stays broken; optional off-box heartbeat (<code>HEARTBEAT_URL</code>). See <code>docs/decisions/0004</code>.</td></tr>
       <tr><td class="mono">claude-dashboard.service</td><td>Runs the FastAPI dashboard on the LAN.</td></tr>
       <tr><td class="mono">claude-rc-snapshot.timer / claude-rc-restore.service / claude-rc-server.service</td><td>Snapshot live Remote Control sessions, restore them after a reboot, and keep a server up so a phone can start new ones.</td></tr>
       <tr><td class="mono">claude-job-failed@.service</td><td>OnFailure handler: pushes a notice when a gated job fails.</td></tr>

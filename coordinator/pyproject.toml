@@ -20,6 +20,7 @@ claude-coordinator-jobs = "coordinator.jobs_cli:main"
 claude-coordinator-calibrate = "coordinator.calibrate:main"
 claude-coordinator-usage = "coordinator.usage_reading:main"
 claude-coordinator-shadow = "coordinator.quota_shadow:main"
+claude-coordinator-blackbox = "coordinator.blackbox:main"
 
 [build-system]
 requires = ["setuptools>=68"]

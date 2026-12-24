@@ -1,0 +1,12 @@
+[Unit]
+Description=claude-system black box (durable samples, DNS probe, unclean-stop page; decision 0004)
+
+[Service]
+ExecStart={{REPO_ROOT}}/coordinator/.venv/bin/claude-coordinator-blackbox run
+Restart=always
+RestartSec=10
+Nice=5
+MemoryMax=300M
+
+[Install]
+WantedBy=default.target

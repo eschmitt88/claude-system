@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sse_starlette.sse import EventSourceResponse
 
-from coordinator import agency, ccusage, config
+from coordinator import agency, blackbox, ccusage, config
 from coordinator.readers import latest_hardware_sample, tokens_in_last
 
 from .projects import (
@@ -191,7 +191,7 @@ def home(request: Request):
                 "quota_lines": _snapshot.get("quota_lines") or {},
                 "loops": _snapshot.get("loops") or [],
                 "project_rollup": project_rollup,
-                "attention": build_attention_feed(project_rollup),
+                "attention": blackbox.attention() + build_attention_feed(project_rollup),
             }
         ),
     )
